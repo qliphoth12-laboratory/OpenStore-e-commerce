@@ -434,6 +434,165 @@ function _buildVariantKey(sel){
   return Object.keys(sel).sort().map(function(k){ return k + '=' + String(sel[k]||''); }).join('|');
 }
 
+    /* ========== VARIANT PRICING / SKU RESOLVER ==========
+       Mirror of code.gs computeVariantUnitPrice_ / resolveVariantSku_ (the server
+       stays authoritative at checkout). QA/unit/variant-*.test.js asserts that
+       index.html, edit-store.html, product.html and promotion.html agree with the
+       backend on every fixture — keep all copies identical.
+         price  = SKU price override || (last 'set' option price, else product.price) + Σ 'add' prices
+         stock  = SKU stock (missing combination = 0) || legacy last option stock || product.stock
+         weight = SKU weight > 0 || last option weight > 0 || product.weight_grams */
+    function _variantGroupPriceMode(group) {
+      return group && group.price_mode === 'add' ? 'add' : 'set';
+    }
+    function _variantHasValue(v) {
+      return v !== undefined && v !== null && String(v).trim() !== '';
+    }
+    function _variantFindOption(group, label) {
+      var options = group && Array.isArray(group.options) ? group.options : [];
+      for (var i = 0; i < options.length; i++) {
+        if (options[i] && options[i].label === label) return { option: options[i], index: i };
+      }
+      return null;
+    }
+    function _variantSkuMap(product) {
+      var skus = product && product.variant_skus;
+      if (!skus || typeof skus !== 'object' || Array.isArray(skus)) return null;
+      return Object.keys(skus).length ? skus : null;
+    }
+    function _variantStockNumber(v, fallback) {
+      if (v === undefined || v === null || v === '') return fallback;
+      var n = Number(v);
+      return isFinite(n) ? n : fallback;
+    }
+    function enumerateVariantSelections(groups) {
+      var list = Array.isArray(groups) ? groups : [];
+      if (!list.length) return [];
+      var combos = [{}];
+      for (var gi = 0; gi < list.length; gi++) {
+        var g = list[gi] || {};
+        var name = String(g.name || '');
+        var options = Array.isArray(g.options) ? g.options : [];
+        var next = [];
+        for (var c = 0; c < combos.length; c++) {
+          for (var oi = 0; oi < options.length; oi++) {
+            var copy = {};
+            for (var k in combos[c]) if (Object.prototype.hasOwnProperty.call(combos[c], k)) copy[k] = combos[c][k];
+            copy[name] = String((options[oi] || {}).label || '');
+            next.push(copy);
+          }
+        }
+        combos = next;
+      }
+      return combos;
+    }
+    function computeVariantUnitPrice(product, selected) {
+      var p = product || {};
+      var groups = Array.isArray(p.variants) ? p.variants : [];
+      var sel = selected || {};
+      var root = Number(p.price || 0);
+      if (!isFinite(root)) root = 0;
+      var base = root;
+      var addSum = 0;
+      var canon = {};
+      var complete = groups.length > 0;
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi] || {};
+        var name = String(g.name || '');
+        var chosen = sel[name];
+        var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption(g, chosen);
+        if (!found) { complete = false; continue; }
+        var opt = found.option;
+        canon[name] = opt.label;
+        if (_variantGroupPriceMode(g) === 'add') {
+          var add = Number(opt.price);
+          if (isFinite(add)) addSum += add;
+        } else if (_variantHasValue(opt.price)) {
+          base = Number(opt.price);
+        } else if (_variantHasValue(opt.delta)) {
+          base = root + Number(opt.delta);
+        }
+      }
+      var skus = _variantSkuMap(p);
+      if (skus && complete) {
+        var sku = skus[_buildVariantKey(canon)];
+        if (sku && _variantHasValue(sku.price) && Number(sku.price) > 0) return Number(sku.price);
+      }
+      return base + addSum;
+    }
+    function resolveVariantSku(product, selected) {
+      var p = product || {};
+      var groups = Array.isArray(p.variants) ? p.variants : [];
+      var sel = selected || {};
+      var prodStock = _variantStockNumber(p.stock, -1);
+      var prodWeight = Number(p.weight_grams || 0) || 0;
+      if (!groups.length) {
+        return { variant_key:'', complete:true, stock:prodStock, stock_source:'product', gIdx:-1, oIdx:-1, weight_grams:prodWeight };
+      }
+      var canon = {};
+      var complete = true;
+      var legacyStock = prodStock, legacyG = -1, legacyO = -1;
+      var optWeight = null;
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi] || {};
+        var name = String(g.name || '');
+        var chosen = sel[name];
+        var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption(g, chosen);
+        if (!found) { complete = false; continue; }
+        var opt = found.option;
+        canon[name] = opt.label;
+        if (opt.stock !== undefined && opt.stock !== null && opt.stock !== '') {
+          legacyStock = _variantStockNumber(opt.stock, -1);
+          legacyG = gi; legacyO = found.index;
+        }
+        if (Number(opt.weight_grams) > 0) optWeight = Number(opt.weight_grams);
+      }
+      var fallbackWeight = optWeight !== null ? optWeight : prodWeight;
+      var key = complete ? _buildVariantKey(canon) : '';
+      var skus = _variantSkuMap(p);
+      if (skus) {
+        if (complete) {
+          var sku = Object.prototype.hasOwnProperty.call(skus, key) ? skus[key] : null;
+          return {
+            variant_key:key, complete:true,
+            stock: sku ? _variantStockNumber(sku.stock, 0) : 0,
+            stock_source:'sku', gIdx:-1, oIdx:-1,
+            weight_grams: (sku && Number(sku.weight_grams) > 0) ? Number(sku.weight_grams) : fallbackWeight
+          };
+        }
+        var all = enumerateVariantSelections(groups);
+        var total = 0, unlimited = false;
+        for (var ai = 0; ai < all.length; ai++) {
+          var match = true;
+          for (var cn in canon) {
+            if (Object.prototype.hasOwnProperty.call(canon, cn) && all[ai][cn] !== canon[cn]) { match = false; break; }
+          }
+          if (!match) continue;
+          var e = skus[_buildVariantKey(all[ai])];
+          var s = e ? _variantStockNumber(e.stock, 0) : 0;
+          if (s === -1) unlimited = true; else total += Math.max(0, s);
+        }
+        return { variant_key:'', complete:false, stock: unlimited ? -1 : total, stock_source:'sku', gIdx:-1, oIdx:-1, weight_grams:fallbackWeight };
+      }
+      return {
+        variant_key:key, complete:complete, stock:legacyStock,
+        stock_source: legacyG >= 0 ? 'legacy_option' : 'product',
+        gIdx:legacyG, oIdx:legacyO, weight_grams:fallbackWeight
+      };
+    }
+    function deriveVariantMinPrice(product) {
+      var p = product || {};
+      var sels = enumerateVariantSelections(p.variants || []);
+      if (!sels.length) return Number(p.price || 0);
+      var min = Infinity;
+      for (var i = 0; i < sels.length; i++) {
+        var price = computeVariantUnitPrice(p, sels[i]);
+        if (!isFinite(price) || price <= 0) return null;
+        if (price < min) min = price;
+      }
+      return isFinite(min) ? min : null;
+    }
+
 // Image cache mirrors gift.html/product.html: memory for this session + IndexedDB for later visits.
 var _imgMem = {};
 var _driveInFlight = {};
@@ -951,33 +1110,14 @@ function _pmToggleTargetElement(el){
   updatePreview();
 }
 
+// Every combination with its unit price before promotions — same resolver as
+// checkout (set/add groups + SKU price override), so the preview matches orders.
 function enumerateCombos(product){
   var groups = (product && product.variants) || [];
   if (!groups.length) return [];
-  var combos = [{ sel:{}, basePrice: Number(product.price||0) }];
-  for (var i=0; i<groups.length; i++){
-    var g = groups[i];
-    var name = String(g.name||'');
-    var opts = g.options || [];
-    var next = [];
-    for (var c=0; c<combos.length; c++){
-      for (var o=0; o<opts.length; o++){
-        var sel = {}; for (var k in combos[c].sel) sel[k] = combos[c].sel[k];
-        sel[name] = String(opts[o].label || '');
-        var bp = Number(product.price||0);
-        // last-wins option price
-        var optsChosen = (combos[c].optsChosen || []).concat([opts[o]]);
-        for (var xi=0; xi<optsChosen.length; xi++){
-          var op = optsChosen[xi];
-          if (op.price !== undefined) bp = Number(op.price);
-          else if (op.delta !== undefined) bp = Number(product.price||0) + Number(op.delta||0);
-        }
-        next.push({ sel: sel, basePrice: bp, optsChosen: optsChosen });
-      }
-    }
-    combos = next;
-  }
-  return combos.map(function(c){ return { sel: c.sel, basePrice: c.basePrice, variant_key: _buildVariantKey(c.sel) }; });
+  return enumerateVariantSelections(groups).map(function(sel){
+    return { sel: sel, basePrice: computeVariantUnitPrice(product, sel), variant_key: _buildVariantKey(sel) };
+  });
 }
 function _pmHasSelectableVariants(product) { return enumerateCombos(product).length > 0; }
 function _pmProductPickerReason(product, variantsOnly) {

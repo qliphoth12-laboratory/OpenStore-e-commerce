@@ -1,32 +1,23 @@
 'use strict';
 
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
-const { extractFunctionSource } = require('./lib/extractFns');
+const { loadVariantBackend } = require('./lib/loadBackend');
+const F = require('./variant-fixtures');
 
-const BACKEND = path.join(__dirname, '..', '..', 'System', 'Backend', 'code.gs');
-const source = fs.readFileSync(BACKEND, 'utf8');
-const functionNames = [
-  'buildVariantKey_',
+// resolveServerVariantSelection_ prices/weighs through the shared variant core
+// (computeVariantUnitPrice_ / resolveVariantSku_), so load it alongside.
+const context = loadVariantBackend([
   'parseBoundedPositiveInteger_',
-  '_isPlainObject_',
   'resolveServerVariantSelection_',
   'normalizeOrderCart_'
-];
-const sandbox = {
+], {
   MAX_ORDER_LINES: 100,
   MAX_QTY_PER_LINE: 9999,
   MAX_QTY_PER_PRODUCT_VARIANT: 9999,
   MAX_QTY_PER_PRODUCT: 9999,
   MAX_TOTAL_ORDER_QTY: 50000,
   MAX_SAFE_INTEGER_TEXT_: '9007199254740991'
-};
-const context = vm.createContext(sandbox);
-new vm.Script(functionNames.map((name) => extractFunctionSource(source, name)).join('\n\n'), {
-  filename: BACKEND + ' (cart validation extracted)'
-}).runInContext(context);
+});
 
 let passed = 0;
 function test(name, fn) {
@@ -175,6 +166,72 @@ test('fails closed for malformed items and missing products', () => {
   assert.strictEqual(context.normalizeOrderCart_({}, productMap).error, 'INVALID_ITEMS');
   assert.strictEqual(context.normalizeOrderCart_([null], productMap).error, 'INVALID_ITEMS');
   assert.strictEqual(context.normalizeOrderCart_([item('missing-product', 1, {})], productMap).error, 'PRODUCT_NOT_FOUND');
+});
+
+test('prices "set" + "add" groups on the server (M + Brown = 170)', () => {
+  const map = { [F.shoeSetAdd.id]: F.shoeSetAdd };
+  const result = context.normalizeOrderCart_([item(F.shoeSetAdd.id, 1, { Size: 'M', Color: 'Brown' })], map);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.items[0].rawUnitPrice, 170);
+  assert.strictEqual(result.items[0].variantKey, 'Color=Brown|Size=M');
+});
+
+test('add-only product prices from the product base (500 + 20 + 15)', () => {
+  const map = { [F.addOnly.id]: F.addOnly };
+  const result = context.normalizeOrderCart_([item(F.addOnly.id, 1, { Color: 'Brown', Wrap: 'Yes' })], map);
+  assert.strictEqual(result.items[0].rawUnitPrice, 535);
+  assert.strictEqual(result.items[0].itemWeight, 250);
+});
+
+test('brand (set) + size + color (add) = 2120 on the server', () => {
+  const map = { [F.brandSizeColor.id]: F.brandSizeColor };
+  const result = context.normalizeOrderCart_([
+    item(F.brandSizeColor.id, 1, { Brand: 'B', Size: 'L', Color: 'Brown' })
+  ], map);
+  assert.strictEqual(result.items[0].rawUnitPrice, 2120);
+});
+
+test('SKU price override and SKU weight reach the order line', () => {
+  const map = { [F.shoeSkuOverride.id]: F.shoeSkuOverride };
+  const result = context.normalizeOrderCart_([
+    item(F.shoeSkuOverride.id, 1, { Size: 'S', Color: 'Black' }),
+    item(F.shoeSkuOverride.id, 1, { Size: 'M', Color: 'Black' })
+  ], map);
+  assert.strictEqual(result.items[0].rawUnitPrice, 90);
+  assert.strictEqual(result.items[1].rawUnitPrice, 150);
+  assert.strictEqual(result.items[1].itemWeight, 700);
+});
+
+test('client-sent price / weight / SKU fields are ignored', () => {
+  const map = { [F.shoeSetAdd.id]: F.shoeSetAdd };
+  const forged = Object.assign(item(F.shoeSetAdd.id, 1, { Size: 'M', Color: 'Brown' }), {
+    price: 1, unit_price: 1, unitPrice: 1, weight_grams: 1, variant_skus: { 'Color=Brown|Size=M': { price: 1 } }
+  });
+  const result = context.normalizeOrderCart_([forged], map);
+  assert.strictEqual(result.items[0].rawUnitPrice, 170);
+  assert.strictEqual(result.items[0].itemWeight, 550);
+});
+
+test('an "add" option at +0 is a valid selection', () => {
+  const map = { [F.shoeSetAdd.id]: F.shoeSetAdd };
+  const result = context.normalizeOrderCart_([item(F.shoeSetAdd.id, 1, { Size: 'S', Color: 'Black' })], map);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.items[0].rawUnitPrice, 100);
+});
+
+test('stale-cart variant errors identify the exact line (title + selection)', () => {
+  const map = { [F.shoeSetAdd.id]: F.shoeSetAdd };
+  const removed = context.normalizeOrderCart_([item(F.shoeSetAdd.id, 1, { Size: 'XL', Color: 'Brown' })], map);
+  assert.strictEqual(removed.error, 'INVALID_VARIANT_OPTION');
+  assert.strictEqual(removed.product_id, F.shoeSetAdd.id);
+  assert.strictEqual(removed.title, 'Shoe');
+  assert.deepStrictEqual(plain(removed.selected_variants), { Size: 'XL', Color: 'Brown' });
+  const added = context.normalizeOrderCart_([item(F.shoeSetAdd.id, 1, { Size: 'M' })], map);
+  assert.strictEqual(added.error, 'VARIANT_SELECTION_REQUIRED');
+  assert.strictEqual(added.variant_group, 'Color');
+  assert.deepStrictEqual(plain(added.selected_variants), { Size: 'M' });
+  const malformed = context.normalizeOrderCart_([item(F.shoeSetAdd.id, 1, [])], map);
+  assert.deepStrictEqual(plain(malformed.selected_variants), {});
 });
 
 console.log('\n' + passed + ' tests passed');

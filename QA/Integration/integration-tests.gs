@@ -94,7 +94,7 @@ function e2eCheckoutAppendShipping_(ids) {
   return { company: { id: ids.shippingId, name: ids.prefix + ' Shipping' }, method: method };
 }
 
-function e2eCheckoutAppendProduct_(ids, scenario, stock, price, variantsJson) {
+function e2eCheckoutAppendProduct_(ids, scenario, stock, price, variantsJson, variantSkusJson) {
   var now = nowISO_();
   var title = ids.prefix + ' ' + scenario + ' Product';
   var variants = (variantsJson === undefined || variantsJson === null) ? '[]' : String(variantsJson);
@@ -118,13 +118,34 @@ function e2eCheckoutAppendProduct_(ids, scenario, stock, price, variantsJson) {
     '',
     '',
     'TRUE',
-    'always'
+    'always',
+    variantSkusJson ? String(variantSkusJson) : ''
   ]);
   return { id: ids.productId, title: title, stock: Number(stock), price: Number(price || 500) };
 }
 
 // variants_json สำหรับ scenario happy-path-variants — กลุ่มตัวเลือก "ขนาด" แบบบังคับเลือก
 // โครงสร้างตรงกับ normalizeVariant() ใน index.html: [{name,type,options:[{label,price,stock}]}]
+// scenario happy-path-variant-sku — ไซส์ "ตั้งราคา" S/M/L 100/150/200 + สี "บวกเพิ่ม" Black +0 / Brown +20,
+// สต็อกต่อคู่ (SKU): S/Brown หมด แต่ M/Brown มีของ
+function e2eCheckoutVariantSkuJson_() {
+  return {
+    variants: JSON.stringify([
+      { name:'Size', type:'text', price_mode:'set', options:[
+        { label:'S', price:100 }, { label:'M', price:150 }, { label:'L', price:200 }
+      ] },
+      { name:'Color', type:'text', price_mode:'add', options:[
+        { label:'Black', price:0 }, { label:'Brown', price:20 }
+      ] }
+    ]),
+    skus: JSON.stringify({
+      'Color=Black|Size=S': { stock:5 }, 'Color=Brown|Size=S': { stock:0 },
+      'Color=Black|Size=M': { stock:5 }, 'Color=Brown|Size=M': { stock:5 },
+      'Color=Black|Size=L': { stock:5 }, 'Color=Brown|Size=L': { stock:5 }
+    })
+  };
+}
+
 function e2eCheckoutVariantsJson_(basePrice) {
   var p = Number(basePrice || 500);
   return JSON.stringify([
@@ -267,7 +288,8 @@ function e2ePrepareCheckoutWarningFixtureRpc(adminToken, scenario) {
       'active-promotion-stable': true,
       'sale-not-active-after-cart': true,
       'happy-path': true,
-      'happy-path-variants': true
+      'happy-path-variants': true,
+      'happy-path-variant-sku': true
     };
     if (!supported[scenario]) return { ok:false, error:'Unsupported E2E scenario: ' + scenario };
 
@@ -278,8 +300,16 @@ function e2ePrepareCheckoutWarningFixtureRpc(adminToken, scenario) {
     if (scenario === 'happy-path' || scenario === 'happy-path-variants' || scenario === 'active-promotion-stable') stock = 50;
     var shipping = e2eCheckoutAppendShipping_(ids);
     var variantsJson = (scenario === 'happy-path-variants') ? e2eCheckoutVariantsJson_(500) : '[]';
+    var variantSkusJson = '';
     var productPrice = scenario === 'active-promotion-stable' ? 150 : 500;
-    var product = e2eCheckoutAppendProduct_(ids, scenario, stock, productPrice, variantsJson);
+    if (scenario === 'happy-path-variant-sku') {
+      var skuFixture = e2eCheckoutVariantSkuJson_();
+      variantsJson = skuFixture.variants;
+      variantSkusJson = skuFixture.skus;
+      productPrice = 100;
+      stock = 0;
+    }
+    var product = e2eCheckoutAppendProduct_(ids, scenario, stock, productPrice, variantsJson, variantSkusJson);
     var gift = null;
     var promotion = null;
     if (scenario === 'gift-already-out-of-stock') gift = e2eCheckoutAppendGift_(ids, 0);
@@ -1018,6 +1048,11 @@ function qaPaymentLifecycleDeepSpecs_() {
 
 function qaAdditionalEdgeSpecs_() {
   return [
+    qaWriteSpec_('products.variant-set-add-pricing', 'Products: set/add variant pricing end-to-end', 'products', 'critical', 'Create Size (set 100/150/200) + Color (add 0/+20) with a per-combination SKU table, read it back, preview and submit M + Brown.', 'min_price is 100, price_mode and SKUs read back, and preview, order line and total all use 150 + 20 = 170.', 'qaRunProductVariantSetAddPricingFlow_'),
+    qaWriteSpec_('products.variant-two-set-groups-rejected', 'Products: two "set" groups rejected', 'products', 'critical', 'Try to create and update a product with two price_mode=set groups, and an add-only product without a base price.', 'productCreateRpc/productUpdateRpc reject both and the stored product is unchanged.', 'qaRunProductVariantTwoSetGroupsRejectedFlow_'),
+    qaWriteSpec_('orders.variant-sku-stock-isolation', 'Orders: SKU stock is per combination', 'orders', 'critical', 'S/Brown has 0 stock while S/Black and M/Brown have stock; buy S/Brown, then S/Black.', 'S/Brown fails with STOCK_INSUFFICIENT and deducts nothing; S/Black deducts only its own SKU.', 'qaRunOrderVariantSkuStockIsolationFlow_'),
+    qaWriteSpec_('orders.variant-sku-stock-restore-on-reject', 'Orders: reject restores the exact SKU', 'orders', 'critical', 'Buy 2 × M/Brown, reject the order, then move it back to approved.', 'Reject restores M/Brown only; un-reject deducts it again; other SKUs never change.', 'qaRunOrderVariantSkuStockRestoreFlow_'),
+    qaWriteSpec_('products.variant-legacy-compat', 'Products: legacy variants without SKUs keep old behaviour', 'products', 'high', 'Write a two-group product without price_mode / variant_skus_json directly to the sheet and buy one combination.', 'Price is last-group-wins and stock is deducted from the last group option, exactly as before SKUs existed.', 'qaRunProductVariantLegacyCompatFlow_'),
     qaWriteSpec_('orders.security-variant-selection-contract', 'Orders security: required variant selection contract', 'orders', 'critical', 'Send missing, partial, unknown, and invalid variant selections through both previews and submit.', 'All three RPCs must reject with the same explicit error; complete variants and no-variant products must still submit successfully.', 'qaRunOrderSecurityVariantSelectionContractFlow_'),
     qaWriteSpec_('orders.security-cart-quantity-limits-contract', 'Orders security: cart quantity and resource limits', 'orders', 'critical', 'Exercise unsafe qty values, line limits, duplicate aggregation, product limits, and total-order limits through both previews and submit.', 'All three RPCs must enforce the shared limits; exact boundaries pass and one unit over fails without creating an invalid order.', 'qaRunOrderSecurityCartQuantityLimitsContractFlow_'),
     qaWriteSpec_('orders.security-server-variant-authority-workflow', 'Orders security: server-authoritative variant workflow', 'orders', 'critical', 'Submit a valid multi-group variant with forged client display/pricing fields through promotion, gift, shipping, persistence, and stock.', 'The persisted order and all calculations must use only the server-verified variant price, weight, stock, promotion, gift, and display text.', 'qaRunOrderSecurityServerVariantAuthorityWorkflow_'),
@@ -3583,12 +3618,28 @@ function qaGetProductStock_(productId) {
   return isNaN(v) ? -1 : v;
 }
 
+// Option-level stock as the admin sees it. SKU products (variant_skus_json set):
+// sum of every combination containing the option (-1 if any is unlimited) — for a
+// single-group product this is exactly that option's SKU stock. Legacy products:
+// the option's own stock cell.
 function qaGetVariantStock_(productId, groupName, optionLabel) {
   var rowNo = _sheetRowOfId(productId);
   if (rowNo < 0) return null;
   var raw = String(_sheetProd().getRange(rowNo, 11).getValue() || '[]');
   var variants = [];
   try { variants = JSON.parse(raw); } catch(_) { variants = []; }
+  var skus = _parseVariantSkusCell_(_sheetProd().getRange(rowNo, PROD_COL_VARIANT_SKUS).getValue());
+  if (skus) {
+    var annotated = annotateOptionStockFromSkus_(variants, skus);
+    for (var ai = 0; ai < annotated.length; ai++) {
+      if (String(annotated[ai].name) !== String(groupName)) continue;
+      var aopts = annotated[ai].options || [];
+      for (var aj = 0; aj < aopts.length; aj++) {
+        if (String(aopts[aj].label) === String(optionLabel)) return Number(aopts[aj].stock);
+      }
+    }
+    return null;
+  }
   for (var i = 0; i < variants.length; i++) {
     if (String(variants[i].name) !== String(groupName)) continue;
     var opts = variants[i].options || [];
@@ -3600,6 +3651,16 @@ function qaGetVariantStock_(productId, groupName, optionLabel) {
     }
   }
   return null;
+}
+
+// Stock of one combination (SKU) by its variant_key, straight from the sheet.
+function qaGetSkuStock_(productId, variantKey) {
+  var rowNo = _sheetRowOfId(productId);
+  if (rowNo < 0) return null;
+  var skus = _parseVariantSkusCell_(_sheetProd().getRange(rowNo, PROD_COL_VARIANT_SKUS).getValue());
+  if (!skus || !Object.prototype.hasOwnProperty.call(skus, variantKey)) return null;
+  var n = Number(skus[variantKey].stock);
+  return isNaN(n) ? null : n;
 }
 
 function qaCreateOrderQaProduct_(token, shipping, stamp, label, stock, extra) {
@@ -9402,12 +9463,16 @@ function qaRunOrderSecurityServerVariantAuthorityWorkflow_(ctx) {
     var giftLines = qaActiveGiftLines_(order, gift.gift_id);
     qaAssert_(giftLines.length === 1 && Number(giftLines[0].gift_qty) === 1 && String(giftLines[0].rule_id) === String(rule.rule_id),
       'Persisted gift must match the verified variant rule', { gifts:giftLines, order:order });
-    qaAssert_(qaGetVariantStock_(product.id, 'Size', 'M') === 10
-      && qaGetVariantStock_(product.id, 'Package', 'Box') === 6
+    // Legacy option stock (Box/Bag = 8) was converted to per-combination SKUs on
+    // create; only the purchased combination (M + Box) may be deducted.
+    qaAssert_(qaGetSkuStock_(product.id, variantKey) === 6
+      && qaGetSkuStock_(product.id, 'Package=Bag|Size=M') === 8
+      && qaGetSkuStock_(product.id, 'Package=Box|Size=L') === 8
       && qaGetGiftStock_(gift.gift_id) === 9,
       'Only the authoritative stock targets should be deducted', {
-        size_m:qaGetVariantStock_(product.id, 'Size', 'M'),
-        package_box:qaGetVariantStock_(product.id, 'Package', 'Box'),
+        m_box:qaGetSkuStock_(product.id, variantKey),
+        m_bag:qaGetSkuStock_(product.id, 'Package=Bag|Size=M'),
+        l_box:qaGetSkuStock_(product.id, 'Package=Box|Size=L'),
         gift:qaGetGiftStock_(gift.gift_id)
       });
     qaStep_(steps, 'verify persisted pricing, shipping, promotion, gift, and stock authority', 'ok', {
@@ -14768,6 +14833,251 @@ function qaRunOrderRulesMultipliedGiftsMonetaryNeutralFlow_(ctx) {
     qaAssert_(qaGetProductStock_(product.id) === 3 && qaGetGiftStock_(gift.gift_id) === 30,
       'Product/gift stocks must still deduct their own quantities', { product:qaGetProductStock_(product.id), gift:qaGetGiftStock_(gift.gift_id) });
     output = { order_id:order.order_id, product_subtotal:order.subtotal, shipping_fee:order.shipping_fee, total:order.total, gift_qty:gifts[0].gift_qty };
+  } catch (err) { caught = err; }
+  var cleanup = qaCleanupCommerceFixture_(fx);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { cleanup:cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+
+/* ===== Variant pricing (set/add) + per-combination SKU stock ===== */
+
+function qaVariantShoeExtra_(skus) {
+  return {
+    price: 100,
+    weight_grams: 300,
+    variants: [
+      { name:'Size', type:'text', price_mode:'set', options:[
+        { label:'S', price:100 }, { label:'M', price:150 }, { label:'L', price:200 }
+      ] },
+      { name:'Color', type:'text', price_mode:'add', options:[
+        { label:'Black', price:0 }, { label:'Brown', price:20 }
+      ] }
+    ],
+    variant_skus: skus || {
+      'Color=Black|Size=S': { stock:3 },
+      'Color=Brown|Size=S': { stock:0 },
+      'Color=Black|Size=M': { stock:2, weight_grams:700 },
+      'Color=Brown|Size=M': { stock:5 },
+      'Color=Black|Size=L': { stock:-1 },
+      'Color=Brown|Size=L': { stock:1, price:999 }
+    }
+  };
+}
+
+// qaCreateOrderQaProduct_ builds the payload itself; SKU products need variant_skus too.
+function qaCreateVariantSkuProduct_(fx, label, extra) {
+  var payload = {
+    title: 'QA Variant ' + label + ' ' + fx.stamp,
+    desc: 'สินค้าชั่วคราวสำหรับทดสอบ variant set/add + SKU',
+    price: extra.price, badge: 'QA-VARIANT',
+    weight_grams: extra.weight_grams || 100,
+    allowed_shipping_ids: [fx.shipping.method.id],
+    stock: 0, sale_mode: 'always',
+    variants: extra.variants, variant_skus: extra.variant_skus,
+    extra_images: []
+  };
+  var res = qaCall_('productCreateRpc', [fx.token, payload]);
+  qaAssertOk_(res);
+  fx.product_ids.push(res.id);
+  return { id: res.id, payload: payload };
+}
+
+function qaRunProductVariantSetAddPricingFlow_(ctx) {
+  var fx = qaCreateCommerceFixture_(ctx, 'VariantSetAdd', { flat_rate:0 });
+  var steps = [], caught = null, output = null;
+  try {
+    var product = qaCreateVariantSkuProduct_(fx, 'SetAdd', qaVariantShoeExtra_());
+    var rec = qaGetProductRecord_(product.id, fx.token);
+    qaAssert_(Number(rec.min_price) === 100 && Number(rec.price) === 100, 'min_price / price should be the cheapest combination (S + Black = 100)', rec);
+    qaAssert_(rec.variants[0].price_mode === 'set' && rec.variants[1].price_mode === 'add', 'price_mode must be stored per group', rec.variants);
+    qaAssert_(rec.variant_skus_source === 'sku' && rec.variant_skus && Number(rec.variant_skus['Color=Brown|Size=M'].stock) === 5
+      && Number(rec.variant_skus['Color=Brown|Size=L'].price) === 999,
+      'SKU table must read back from the snapshot', rec.variant_skus);
+    qaAssert_(Number(rec.variants[0].options[1].stock) === 7, 'Size M display stock = M/Black 2 + M/Brown 5', rec.variants);
+    qaStep_(steps, 'create + read back set/add product with SKU table', 'ok', { product_id:product.id, min_price:rec.min_price });
+
+    var vp = rec.variant_promotions || {};
+    qaAssert_(Number((vp['Color=Brown|Size=M'] || {}).unit_base_price) === 170
+      && Number((vp['Color=Black|Size=S'] || {}).unit_base_price) === 100
+      && Number((vp['Color=Brown|Size=L'] || {}).unit_base_price) === 999,
+      'snapshot per-combination prices must use set + add and the SKU override', vp);
+
+    var cart = [{ product_id:product.id, qty:2, selected_variants:{ Size:'M', Color:'Brown' } }];
+    var preview = qaCall_('previewPromotionEligibilityRpc', [{ items:cart }]);
+    qaAssertOk_(preview);
+    var pLine = (preview.lines || [])[0] || {};
+    qaAssert_(Number(pLine.unit_base_price) === 170, 'preview must price M + Brown at 170', preview);
+
+    var payload = qaBuildOrderPayloadForProduct_('qa-variant-set-add', fx.stamp, 'Buyer', product.id, fx.shipping, { items:cart });
+    var res = qaSubmitAndTrack_(payload, fx.order_ids);
+    qaAssertOk_(res);
+    var order = qaReadOrder_(fx.token, qaOrderIdsFromSubmit_(res)[0]);
+    var line = (order.items || []).filter(function(it){ return it.line_type !== 'gift'; })[0] || {};
+    qaAssert_(Number(line.unit_base_price) === 170 && Number(order.subtotal) === 340 && line.variant_key === 'Color=Brown|Size=M',
+      'order line must be 2 × 170 = 340', order);
+    qaAssert_(qaGetSkuStock_(product.id, 'Color=Brown|Size=M') === 3, 'M/Brown stock 5 → 3', { stock:qaGetSkuStock_(product.id, 'Color=Brown|Size=M') });
+    qaStep_(steps, 'preview + submit M + Brown', 'ok', { subtotal:order.subtotal });
+    output = { steps:steps };
+  } catch (err) { caught = err; }
+  var cleanup = qaCleanupCommerceFixture_(fx);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { cleanup:cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaRunProductVariantTwoSetGroupsRejectedFlow_(ctx) {
+  var fx = qaCreateCommerceFixture_(ctx, 'VariantTwoSet', { flat_rate:0 });
+  var steps = [], caught = null, output = null;
+  try {
+    var twoSet = {
+      title:'QA Two Set ' + fx.stamp, desc:'qa', price:100, weight_grams:100,
+      allowed_shipping_ids:[fx.shipping.method.id], stock:0, sale_mode:'always', extra_images:[],
+      variants:[
+        { name:'Size', type:'text', price_mode:'set', options:[{ label:'S', price:100 }] },
+        { name:'Brand', type:'text', price_mode:'set', options:[{ label:'A', price:1000 }, { label:'B', price:2000 }] }
+      ]
+    };
+    var created = qaCall_('productCreateRpc', [fx.token, twoSet]);
+    qaAssert_(created && created.ok === false && /ตั้งราคา/.test(String(created.error)), 'two set groups must be rejected on create', created);
+    qaStep_(steps, 'create with two set groups rejected', 'ok', { error:created.error });
+
+    var addOnlyNoBase = Object.assign({}, twoSet, { price:0, variants:[
+      { name:'Color', type:'text', price_mode:'add', options:[{ label:'Black', price:0 }] }
+    ] });
+    var noBase = qaCall_('productCreateRpc', [fx.token, addOnlyNoBase]);
+    qaAssert_(noBase && noBase.ok === false && /ราคาหลัก/.test(String(noBase.error)), 'add-only product without a base price must be rejected', noBase);
+
+    var product = qaCreateVariantSkuProduct_(fx, 'TwoSetUpdate', qaVariantShoeExtra_());
+    var before = qaGetProductRecord_(product.id, fx.token);
+    var upd = qaCall_('productUpdateRpc', [fx.token, product.id, { variants:twoSet.variants }]);
+    qaAssert_(upd && upd.ok === false && /ตั้งราคา/.test(String(upd.error)), 'two set groups must be rejected on update', upd);
+    var after = qaGetProductRecord_(product.id, fx.token);
+    qaAssert_(JSON.stringify(after.variants) === JSON.stringify(before.variants)
+      && JSON.stringify(after.variant_skus) === JSON.stringify(before.variant_skus),
+      'rejected update must not change the product', { before:before, after:after });
+    qaStep_(steps, 'update with two set groups rejected, product unchanged', 'ok', {});
+    output = { steps:steps };
+  } catch (err) { caught = err; }
+  var cleanup = qaCleanupCommerceFixture_(fx);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { cleanup:cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaRunOrderVariantSkuStockIsolationFlow_(ctx) {
+  var fx = qaCreateCommerceFixture_(ctx, 'VariantSkuIsolation', { flat_rate:0 });
+  var steps = [], caught = null, output = null;
+  try {
+    var product = qaCreateVariantSkuProduct_(fx, 'SkuIsolation', qaVariantShoeExtra_());
+    var beforeCount = qaOrderCount_(fx.token);
+    var soldOut = qaBuildOrderPayloadForProduct_('qa-sku-isolation-oos', fx.stamp, 'Buyer', product.id, fx.shipping, {
+      items:[{ product_id:product.id, qty:1, selected_variants:{ Size:'S', Color:'Brown' } }]
+    });
+    var res = qaSubmitAndTrack_(soldOut, fx.order_ids);
+    qaAssertNoNewOrderAfterFailure_(fx.token, beforeCount, res, fx.order_ids, 'STOCK_INSUFFICIENT', soldOut);
+    qaAssert_(res.variant_key === 'Color=Brown|Size=S' && Number(res.available_qty) === 0, 'shortage must name the sold-out combination', res);
+    qaAssert_(qaGetSkuStock_(product.id, 'Color=Black|Size=S') === 3 && qaGetSkuStock_(product.id, 'Color=Brown|Size=M') === 5,
+      'a failed combination must not touch other SKUs', {});
+    qaStep_(steps, 'S/Brown (0) rejected even though S/Black and M/Brown have stock', 'ok', { error:res.error });
+
+    var ok = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-sku-isolation-ok', fx.stamp, 'Buyer', product.id, fx.shipping, {
+      items:[
+        { product_id:product.id, qty:2, selected_variants:{ Size:'S', Color:'Black' } },
+        { product_id:product.id, qty:1, selected_variants:{ Color:'Black', Size:'S' } }
+      ]
+    }), fx.order_ids);
+    qaAssertOk_(ok);
+    qaAssert_(qaGetSkuStock_(product.id, 'Color=Black|Size=S') === 0
+      && qaGetSkuStock_(product.id, 'Color=Brown|Size=S') === 0
+      && qaGetSkuStock_(product.id, 'Color=Black|Size=M') === 2
+      && qaGetSkuStock_(product.id, 'Color=Brown|Size=M') === 5
+      && qaGetSkuStock_(product.id, 'Color=Black|Size=L') === -1,
+      'two lines of S/Black (2 + 1) must drain only that SKU', {});
+    var again = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-sku-isolation-again', fx.stamp, 'Buyer', product.id, fx.shipping, {
+      items:[{ product_id:product.id, qty:1, selected_variants:{ Size:'S', Color:'Black' } }]
+    }), fx.order_ids);
+    qaAssert_(again && again.ok === false && again.error === 'STOCK_INSUFFICIENT', 'S/Black is now sold out', again);
+    qaStep_(steps, 'S/Black deducts only its own SKU and then sells out', 'ok', {});
+    output = { steps:steps };
+  } catch (err) { caught = err; }
+  var cleanup = qaCleanupCommerceFixture_(fx);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { cleanup:cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaRunOrderVariantSkuStockRestoreFlow_(ctx) {
+  var fx = qaCreateCommerceFixture_(ctx, 'VariantSkuRestore', { flat_rate:0 });
+  var steps = [], caught = null, output = null;
+  try {
+    var product = qaCreateVariantSkuProduct_(fx, 'SkuRestore', qaVariantShoeExtra_());
+    var res = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-sku-restore', fx.stamp, 'Buyer', product.id, fx.shipping, {
+      items:[{ product_id:product.id, qty:2, selected_variants:{ Size:'M', Color:'Brown' } }]
+    }), fx.order_ids);
+    qaAssertOk_(res);
+    var orderId = qaOrderIdsFromSubmit_(res)[0];
+    qaAssert_(qaGetSkuStock_(product.id, 'Color=Brown|Size=M') === 3, 'M/Brown 5 → 3 after order', {});
+
+    qaAssertOk_(qaCall_('orderUpdateStatusRpc', [fx.token, orderId, 'rejected', 'qa sku restore']));
+    qaAssert_(qaGetSkuStock_(product.id, 'Color=Brown|Size=M') === 5
+      && qaGetSkuStock_(product.id, 'Color=Black|Size=M') === 2
+      && qaGetSkuStock_(product.id, 'Color=Brown|Size=L') === 1,
+      'reject must restore exactly the purchased SKU', {});
+    qaStep_(steps, 'reject restores M/Brown only', 'ok', {});
+
+    qaAssertOk_(qaCall_('orderUpdateStatusRpc', [fx.token, orderId, 'approved', 'qa sku re-deduct']));
+    qaAssert_(qaGetSkuStock_(product.id, 'Color=Brown|Size=M') === 3 && qaGetSkuStock_(product.id, 'Color=Black|Size=M') === 2,
+      'un-reject must deduct the same SKU again', {});
+    qaStep_(steps, 'un-reject re-deducts M/Brown', 'ok', {});
+    output = { steps:steps };
+  } catch (err) { caught = err; }
+  var cleanup = qaCleanupCommerceFixture_(fx);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { cleanup:cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaRunProductVariantLegacyCompatFlow_(ctx) {
+  var fx = qaCreateCommerceFixture_(ctx, 'VariantLegacy', { flat_rate:0 });
+  var steps = [], caught = null, output = null;
+  try {
+    var product = qaCreateOrderQaProduct_(fx.token, fx.shipping, fx.stamp, 'VariantLegacy', 0, { price:120 });
+    fx.product_ids.push(product.id);
+    // Simulate data saved before price_mode / variant_skus existed.
+    var legacyVariants = [
+      { name:'Size', type:'text', options:[
+        { label:'M', price:120, weight_grams:100, stock:20 },
+        { label:'L', price:130, weight_grams:110, stock:20 }
+      ] },
+      { name:'Color', type:'text', options:[
+        { label:'Red', price:150, weight_grams:200, stock:4 },
+        { label:'Blue', price:160, weight_grams:210, stock:4 }
+      ] }
+    ];
+    var rowNo = _sheetRowOfId(product.id);
+    _sheetProd().getRange(rowNo, 11).setValue(JSON.stringify(legacyVariants));
+    _sheetProd().getRange(rowNo, PROD_COL_VARIANT_SKUS).setValue('');
+    rebuildSnap_();
+    var rec = qaGetProductRecord_(product.id, fx.token);
+    qaAssert_(rec.variant_skus_source === 'legacy' && !rec.variant_skus, 'legacy product must not invent SKUs', rec);
+    qaStep_(steps, 'legacy two-group product without SKUs', 'ok', {});
+
+    var res = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-variant-legacy', fx.stamp, 'Buyer', product.id, fx.shipping, {
+      items:[{ product_id:product.id, qty:1, selected_variants:{ Size:'L', Color:'Red' } }]
+    }), fx.order_ids);
+    qaAssertOk_(res);
+    var order = qaReadOrder_(fx.token, qaOrderIdsFromSubmit_(res)[0]);
+    var line = (order.items || []).filter(function(it){ return it.line_type !== 'gift'; })[0] || {};
+    qaAssert_(Number(line.unit_base_price) === 150, 'legacy price is last-group-wins (Red = 150)', line);
+    qaAssert_(qaGetVariantStock_(product.id, 'Color', 'Red') === 3 && qaGetVariantStock_(product.id, 'Size', 'L') === 20,
+      'legacy stock is deducted from the last group option only', {
+        red:qaGetVariantStock_(product.id, 'Color', 'Red'), l:qaGetVariantStock_(product.id, 'Size', 'L')
+      });
+    qaAssert_(qaGetSkuStock_(product.id, 'Color=Red|Size=L') === null, 'checkout must not migrate a legacy product to SKUs', {});
+    qaStep_(steps, 'legacy checkout unchanged', 'ok', {});
+    output = { steps:steps };
   } catch (err) { caught = err; }
   var cleanup = qaCleanupCommerceFixture_(fx);
   if (caught) { caught.details = Object.assign({}, caught.details || {}, { cleanup:cleanup }); throw caught; }

@@ -377,6 +377,7 @@
               <div id="variantEmpty" class="text-muted small mt-1 py-2 text-center border rounded-3 bg-light">
                 <i class="bi bi-layers me-1"></i>ยังไม่มีตัวเลือก — กด "+ เพิ่ม Variant" เพื่อเพิ่ม เช่น สี, ขนาด
               </div>
+              <div id="variantSkuSection" class="border rounded-3 p-3 mt-2 bg-white" style="display:none"></div>
             </div>
           </div>
         </div>
@@ -517,7 +518,12 @@
     let _pgPage = 1, _pgSize = 20, _pgTotal = 0, _pgLoading = false, _firstLoad = true;
     let _searchDebounce = null;
     let editingId = null, deletingId = null;
-    let variantGroups = []; // [{name, type:'text'|'image', options:[{label,price,weight_grams,image}]}]
+    let variantGroups = []; // [{name, type:'text'|'image', price_mode:'set'|'add', options:[{_uid,label,price,image}]}]
+    // Per-combination values keyed by option _uid tuple (survives renames); converted
+    // to variant_key → { stock, weight_grams?, price? } on save.
+    let variantSkuState = {};
+    let variantSkuNeedsReview = false;
+    const VARIANT_MAX_COMBOS = 300; // mirror of code.gs MAX_VARIANT_COMBOS
     let standaloneProductPrice = '';
     let extraImagesState = []; // [{driveFileId, url, dataURL}]
 
@@ -783,8 +789,22 @@
         const _variants = p.variants || [];
         const _allOpts = _variants.flatMap(g => g.options || []);
         const _hasOptStock = _allOpts.some(o => o.stock !== undefined && o.stock !== -1);
+        const _skuVals = (p.variant_skus && typeof p.variant_skus === 'object') ? Object.values(p.variant_skus) : [];
         let sk;
-        if (_variants.length > 0 && _hasOptStock) {
+        let skuNote = null; // { text, cls } — sold-out / low combinations hidden behind the total
+        if (_variants.length > 0 && _skuVals.length) {
+          // SKU product: total of the limited combinations; unlimited ones add "+ ∞"
+          const limited = _skuVals.filter(e => Number(e && e.stock) !== -1);
+          const unlimitedCount = _skuVals.length - limited.length;
+          const limitedSum = limited.reduce((sum, e) => sum + Math.max(0, Number(e && e.stock) || 0), 0);
+          const soldOut = limited.filter(e => Math.max(0, Number(e && e.stock) || 0) === 0).length;
+          const low = limited.filter(e => { const n = Number(e && e.stock) || 0; return n > 0 && n <= 5; }).length;
+          sk = !limited.length ? -1 : limitedSum;
+          if (unlimitedCount && limited.length) sk = { limited: limitedSum };
+          if (soldOut && soldOut < _skuVals.length) skuNote = { text: 'หมด ' + soldOut + ' แบบ', cls: 'text-danger' };
+          else if (low) skuNote = { text: 'ใกล้หมด ' + low + ' แบบ', cls: 'text-warning-emphasis' };
+          sc.title = _skuStockTooltip(p);
+        } else if (_variants.length > 0 && _hasOptStock) {
           // ถ้า option ใดเป็น -1 (ไม่จำกัด) → ยังมีสินค้าอยู่ → แสดง ∞
           const _hasAnyUnlimited = _allOpts.some(o => o.stock === undefined || o.stock === -1);
           sk = _hasAnyUnlimited ? -1 : _allOpts.reduce((s, o) => s + Number(o.stock), 0);
@@ -793,7 +813,11 @@
         } else {
           sk = (p.stock !== undefined && p.stock !== null) ? Number(p.stock) : -1;
         }
-        if (sk === -1) {
+        if (sk && typeof sk === 'object') {
+          // Mixed: some combinations limited, others unlimited
+          sc.className = 'admin-stock stock-chip s-inf';
+          sc.innerHTML = sk.limited + ' ชิ้น + <i class="bi bi-infinity" style="font-size:.65rem"></i>';
+        } else if (sk === -1) {
           sc.className = 'admin-stock stock-chip s-inf'; sc.innerHTML = '<i class="bi bi-infinity" style="font-size:.65rem"></i>';
         } else if (sk === 0) {
           sc.className = 'admin-stock stock-chip s-zero'; sc.innerHTML = '<i class="bi bi-x-circle" style="font-size:.6rem"></i> หมด';
@@ -802,7 +826,16 @@
         } else {
           sc.className = 'admin-stock stock-chip s-ok'; sc.textContent = sk + ' ชิ้น';
         }
-        tdStock.appendChild(sc); tr.appendChild(tdStock);
+        tdStock.appendChild(sc);
+        if (skuNote) {
+          const note = document.createElement('div');
+          note.className = 'small fw-semibold mt-1 ' + skuNote.cls;
+          note.style.fontSize = '.68rem';
+          note.textContent = skuNote.text;
+          note.title = sc.title;
+          tdStock.appendChild(note);
+        }
+        tr.appendChild(tdStock);
 
         const tdStatus = document.createElement('td'); tdStatus.className = 'admin-cell-center';
         const saleState = productSaleRuntimeStatus(p);
@@ -1033,11 +1066,13 @@
               image_url: payload.image?.mode === 'url' ? payload.image.url : (payload.image?.mode === 'file' ? payload.image.base64 : ''),
               image_drive_file_id: ''
             });
+            _pgTotal++;
             render();
 
             const createRes = await _rpc('productCreateRpc', payload).catch(err => { throw err; });
             if (!createRes || createRes.ok === false) {
-              const i = items.findIndex(x => String(x.id) === String(tempId)); if (i > -1) { items.splice(i, 1); render(); }
+              const i = items.findIndex(x => String(x.id) === String(tempId));
+              if (i > -1) { items.splice(i, 1); _pgTotal = Math.max(0, _pgTotal - 1); render(); }
               throw new Error(createRes?.error || 'สร้างสินค้าไม่สำเร็จ');
             }
           }
@@ -1182,29 +1217,289 @@
     });
 
     /* ===== Variant Editor ===== */
+    /* ========== VARIANT PRICING / SKU RESOLVER ==========
+       Mirror of code.gs computeVariantUnitPrice_ / resolveVariantSku_ (the server
+       stays authoritative at checkout). QA/unit/variant-*.test.js asserts that
+       index.html, edit-store.html, product.html and promotion.html agree with the
+       backend on every fixture — keep all copies identical.
+         price  = SKU price override || (last 'set' option price, else product.price) + Σ 'add' prices
+         stock  = SKU stock (missing combination = 0) || legacy last option stock || product.stock
+         weight = SKU weight > 0 || last option weight > 0 || product.weight_grams */
+    function _variantGroupPriceMode(group) {
+      return group && group.price_mode === 'add' ? 'add' : 'set';
+    }
+    function _variantHasValue(v) {
+      return v !== undefined && v !== null && String(v).trim() !== '';
+    }
+    function _variantFindOption(group, label) {
+      var options = group && Array.isArray(group.options) ? group.options : [];
+      for (var i = 0; i < options.length; i++) {
+        if (options[i] && options[i].label === label) return { option: options[i], index: i };
+      }
+      return null;
+    }
+    function _variantSkuMap(product) {
+      var skus = product && product.variant_skus;
+      if (!skus || typeof skus !== 'object' || Array.isArray(skus)) return null;
+      return Object.keys(skus).length ? skus : null;
+    }
+    function _variantStockNumber(v, fallback) {
+      if (v === undefined || v === null || v === '') return fallback;
+      var n = Number(v);
+      return isFinite(n) ? n : fallback;
+    }
+    function enumerateVariantSelections(groups) {
+      var list = Array.isArray(groups) ? groups : [];
+      if (!list.length) return [];
+      var combos = [{}];
+      for (var gi = 0; gi < list.length; gi++) {
+        var g = list[gi] || {};
+        var name = String(g.name || '');
+        var options = Array.isArray(g.options) ? g.options : [];
+        var next = [];
+        for (var c = 0; c < combos.length; c++) {
+          for (var oi = 0; oi < options.length; oi++) {
+            var copy = {};
+            for (var k in combos[c]) if (Object.prototype.hasOwnProperty.call(combos[c], k)) copy[k] = combos[c][k];
+            copy[name] = String((options[oi] || {}).label || '');
+            next.push(copy);
+          }
+        }
+        combos = next;
+      }
+      return combos;
+    }
+    function computeVariantUnitPrice(product, selected) {
+      var p = product || {};
+      var groups = Array.isArray(p.variants) ? p.variants : [];
+      var sel = selected || {};
+      var root = Number(p.price || 0);
+      if (!isFinite(root)) root = 0;
+      var base = root;
+      var addSum = 0;
+      var canon = {};
+      var complete = groups.length > 0;
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi] || {};
+        var name = String(g.name || '');
+        var chosen = sel[name];
+        var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption(g, chosen);
+        if (!found) { complete = false; continue; }
+        var opt = found.option;
+        canon[name] = opt.label;
+        if (_variantGroupPriceMode(g) === 'add') {
+          var add = Number(opt.price);
+          if (isFinite(add)) addSum += add;
+        } else if (_variantHasValue(opt.price)) {
+          base = Number(opt.price);
+        } else if (_variantHasValue(opt.delta)) {
+          base = root + Number(opt.delta);
+        }
+      }
+      var skus = _variantSkuMap(p);
+      if (skus && complete) {
+        var sku = skus[_buildVariantKey(canon)];
+        if (sku && _variantHasValue(sku.price) && Number(sku.price) > 0) return Number(sku.price);
+      }
+      return base + addSum;
+    }
+    function resolveVariantSku(product, selected) {
+      var p = product || {};
+      var groups = Array.isArray(p.variants) ? p.variants : [];
+      var sel = selected || {};
+      var prodStock = _variantStockNumber(p.stock, -1);
+      var prodWeight = Number(p.weight_grams || 0) || 0;
+      if (!groups.length) {
+        return { variant_key:'', complete:true, stock:prodStock, stock_source:'product', gIdx:-1, oIdx:-1, weight_grams:prodWeight };
+      }
+      var canon = {};
+      var complete = true;
+      var legacyStock = prodStock, legacyG = -1, legacyO = -1;
+      var optWeight = null;
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi] || {};
+        var name = String(g.name || '');
+        var chosen = sel[name];
+        var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption(g, chosen);
+        if (!found) { complete = false; continue; }
+        var opt = found.option;
+        canon[name] = opt.label;
+        if (opt.stock !== undefined && opt.stock !== null && opt.stock !== '') {
+          legacyStock = _variantStockNumber(opt.stock, -1);
+          legacyG = gi; legacyO = found.index;
+        }
+        if (Number(opt.weight_grams) > 0) optWeight = Number(opt.weight_grams);
+      }
+      var fallbackWeight = optWeight !== null ? optWeight : prodWeight;
+      var key = complete ? _buildVariantKey(canon) : '';
+      var skus = _variantSkuMap(p);
+      if (skus) {
+        if (complete) {
+          var sku = Object.prototype.hasOwnProperty.call(skus, key) ? skus[key] : null;
+          return {
+            variant_key:key, complete:true,
+            stock: sku ? _variantStockNumber(sku.stock, 0) : 0,
+            stock_source:'sku', gIdx:-1, oIdx:-1,
+            weight_grams: (sku && Number(sku.weight_grams) > 0) ? Number(sku.weight_grams) : fallbackWeight
+          };
+        }
+        var all = enumerateVariantSelections(groups);
+        var total = 0, unlimited = false;
+        for (var ai = 0; ai < all.length; ai++) {
+          var match = true;
+          for (var cn in canon) {
+            if (Object.prototype.hasOwnProperty.call(canon, cn) && all[ai][cn] !== canon[cn]) { match = false; break; }
+          }
+          if (!match) continue;
+          var e = skus[_buildVariantKey(all[ai])];
+          var s = e ? _variantStockNumber(e.stock, 0) : 0;
+          if (s === -1) unlimited = true; else total += Math.max(0, s);
+        }
+        return { variant_key:'', complete:false, stock: unlimited ? -1 : total, stock_source:'sku', gIdx:-1, oIdx:-1, weight_grams:fallbackWeight };
+      }
+      return {
+        variant_key:key, complete:complete, stock:legacyStock,
+        stock_source: legacyG >= 0 ? 'legacy_option' : 'product',
+        gIdx:legacyG, oIdx:legacyO, weight_grams:fallbackWeight
+      };
+    }
+    function deriveVariantMinPrice(product) {
+      var p = product || {};
+      var sels = enumerateVariantSelections(p.variants || []);
+      if (!sels.length) return Number(p.price || 0);
+      var min = Infinity;
+      for (var i = 0; i < sels.length; i++) {
+        var price = computeVariantUnitPrice(p, sels[i]);
+        if (!isFinite(price) || price <= 0) return null;
+        if (price < min) min = price;
+      }
+      return isFinite(min) ? min : null;
+    }
+
+    function _buildVariantKey(sel) {
+      if (!sel || typeof sel !== 'object') return '';
+      return Object.keys(sel).sort().map(function(k){ return k + '=' + String(sel[k]||''); }).join('|');
+    }
+
+    // Per-combination stock for the product list tooltip, e.g. "S / Black: 5 ชิ้น".
+    function _skuStockTooltip(p) {
+      const groups = Array.isArray(p && p.variants) ? p.variants : [];
+      const skus = (p && p.variant_skus && typeof p.variant_skus === 'object') ? p.variant_skus : {};
+      return enumerateVariantSelections(groups).map(function(sel) {
+        const label = groups.map(function(g){ return sel[String((g || {}).name || '')]; }).join(' / ');
+        const e = skus[_buildVariantKey(sel)];
+        const n = e ? Number(e.stock) : -1;
+        const txt = n === -1 ? 'ไม่จำกัด' : (n <= 0 ? 'หมด' : n + ' ชิ้น');
+        return label + ': ' + txt;
+      }).join('\n');
+    }
+
+    // UI-only stable ids so SKU rows survive option renames.
+    let _variantUidSeq = 0;
+    function _newVariantUid() { return 'u' + (++_variantUidSeq); }
+    function _ensureVariantUids() {
+      variantGroups.forEach(g => (g.options || []).forEach(o => { if (!o._uid) o._uid = _newVariantUid(); }));
+    }
+    function _variantHasSetGroup() {
+      return variantGroups.some(g => _variantGroupPriceMode(g) === 'set');
+    }
+    function _variantComboCount() {
+      if (!variantGroups.length) return 0;
+      return variantGroups.reduce((n, g) => n * ((g.options || []).length), 1);
+    }
+    // Every combination in group/option order: [{ uidKey, sel, label }]
+    function _variantComboRows() {
+      if (!variantGroups.length) return [];
+      _ensureVariantUids();
+      let rows = [{ uids: [], sel: {}, labels: [] }];
+      variantGroups.forEach(g => {
+        const name = String(g.name || '').trim();
+        const next = [];
+        rows.forEach(r => (g.options || []).forEach(o => {
+          const label = String(o.label || '').trim();
+          const sel = Object.assign({}, r.sel);
+          sel[name] = label;
+          next.push({ uids: r.uids.concat(o._uid), sel, labels: r.labels.concat(label || '—') });
+        }));
+        rows = next;
+      });
+      return rows.map(r => ({ uidKey: r.uids.join('|'), sel: r.sel, label: r.labels.join(' / ') }));
+    }
+    function _skuEntry(uidKey) {
+      if (!variantSkuState[uidKey]) variantSkuState[uidKey] = { stock: -1, weight_grams: '', price: '' };
+      return variantSkuState[uidKey];
+    }
+    // UI state in the product shape the shared resolver / payload use.
+    function _variantPreviewProduct() {
+      const priceInput = document.querySelector('[name="price"]');
+      const skus = {};
+      _variantComboRows().forEach(r => {
+        const e = _skuEntry(r.uidKey);
+        const entry = { stock: e.stock };
+        if (e.price !== '' && e.price != null && Number(e.price) > 0) entry.price = Number(e.price);
+        skus[_buildVariantKey(r.sel)] = entry;
+      });
+      return {
+        price: _variantHasSetGroup() ? 0 : (Number(priceInput && priceInput.value) || 0),
+        variants: variantGroups.map(g => ({
+          name: String(g.name || '').trim(),
+          price_mode: _variantGroupPriceMode(g),
+          options: (g.options || []).map(o => ({ label: String(o.label || '').trim(), price: o.price }))
+        })),
+        variant_skus: skus
+      };
+    }
+    function _bahtText(n) {
+      return (isFinite(n) && n !== null) ? '฿' + Number(n).toLocaleString('th-TH') : '—';
+    }
+
+    function _toggleHtml(cls, gi, buttons, active) {
+      return '<div class="' + cls + '-toggle" data-vi="' + gi + '" style="display:inline-flex;flex-shrink:0;border:1px solid #d1d5db;border-radius:8px;overflow:hidden;background:#f9fafb">'
+        + buttons.map((b, i) => {
+            const on = b.val === active;
+            return '<button type="button" class="' + cls + '-btn' + (on ? ' active' : '') + '" data-vi="' + gi + '" data-val="' + b.val + '" title="' + escHtml(b.title || '') + '"'
+              + ' style="display:inline-flex;align-items:center;gap:5px;padding:4px 11px;font-size:.78rem;font-weight:600;border:none;' + (i ? 'border-left:1px solid #d1d5db;' : '')
+              + 'background:' + (on ? '#111827' : 'transparent') + ';color:' + (on ? '#fff' : '#6b7280') + ';cursor:pointer;transition:background .15s,color .15s;white-space:nowrap">'
+              + '<i class="bi ' + b.icon + '" style="font-size:.8rem"></i>' + b.label + '</button>';
+          }).join('')
+        + '</div>';
+    }
+
     function renderVariantEditor() {
       const container = document.getElementById('variantEditor');
       const emptyEl = document.getElementById('variantEmpty');
       container.innerHTML = '';
-      if (!variantGroups.length) { emptyEl.style.display = ''; _syncProductLevelInputs(); return; }
+      _ensureVariantUids();
+      if (!variantGroups.length) { emptyEl.style.display = ''; _syncProductLevelInputs(); renderSkuTable(); return; }
       emptyEl.style.display = 'none';
+      const setCount = variantGroups.filter(g => _variantGroupPriceMode(g) === 'set').length;
+      if (setCount > 1) {
+        const warn = document.createElement('div');
+        warn.className = 'alert alert-warning py-2 px-3 small mb-0';
+        warn.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>ตอนนี้มีกลุ่มที่ตั้งเป็น <b>ตั้งราคา</b> อยู่ ' + setCount
+          + ' กลุ่ม แต่สินค้าหนึ่งชิ้นมีกลุ่มที่เป็นตัวกำหนดราคาได้เพียง 1 กลุ่ม กรุณาเลือกกลุ่มหลักไว้ 1 กลุ่ม'
+          + ' แล้วเปลี่ยนกลุ่มอื่นเป็น <b>บวกเพิ่ม</b> เพื่อให้ราคาของกลุ่มนั้นบวกเพิ่มจากกลุ่มหลัก'
+          + '<div class="mt-1">หากมีบางแบบที่ราคาไม่ตรงกับสูตรนี้ สามารถใส่ "ราคาพิเศษ" ของแบบนั้นได้ในตารางสต็อกด้านล่าง</div>';
+        container.appendChild(warn);
+      }
       variantGroups.forEach((group, gi) => {
+        const mode = _variantGroupPriceMode(group);
         const card = document.createElement('div');
         card.className = 'border rounded-3 p-3 bg-white';
         card.dataset.variantGroup = gi;
-        // header: ชื่อ variant + type + ปุ่มลบ
+        // header: ชื่อ variant + type + price mode + ปุ่มลบ
         const hdr = document.createElement('div');
-        hdr.className = 'd-flex gap-2 align-items-center mb-2';
-        hdr.innerHTML = '<input type="text" class="form-control form-control-sm" placeholder="ชื่อตัวเลือก เช่น สี, ขนาด"'
+        hdr.className = 'd-flex gap-2 align-items-center mb-2 flex-wrap';
+        hdr.innerHTML = '<input type="text" class="form-control form-control-sm" style="flex:1 1 160px;min-width:0" placeholder="ชื่อตัวเลือก เช่น สี, ขนาด"'
           + ' value="' + escHtml(group.name) + '" data-vi="' + gi + '" data-field="name">'
-          + '<div class="vtype-toggle" data-vi="' + gi + '" style="display:inline-flex;flex-shrink:0;border:1px solid #d1d5db;border-radius:8px;overflow:hidden;background:#f9fafb">'
-          + '<button type="button" class="vtype-btn' + (group.type === 'text' ? ' active' : '') + '" data-vi="' + gi + '" data-val="text"'
-          + ' style="display:inline-flex;align-items:center;gap:5px;padding:4px 11px;font-size:.78rem;font-weight:600;border:none;background:' + (group.type === 'text' ? '#111827' : 'transparent') + ';color:' + (group.type === 'text' ? '#fff' : '#6b7280') + ';cursor:pointer;transition:background .15s,color .15s;white-space:nowrap">'
-          + '<i class="bi bi-type" style="font-size:.8rem"></i>ข้อความ</button>'
-          + '<button type="button" class="vtype-btn' + (group.type === 'image' ? ' active' : '') + '" data-vi="' + gi + '" data-val="image"'
-          + ' style="display:inline-flex;align-items:center;gap:5px;padding:4px 11px;font-size:.78rem;font-weight:600;border:none;border-left:1px solid #d1d5db;background:' + (group.type === 'image' ? '#111827' : 'transparent') + ';color:' + (group.type === 'image' ? '#fff' : '#6b7280') + ';cursor:pointer;transition:background .15s,color .15s;white-space:nowrap">'
-          + '<i class="bi bi-image" style="font-size:.8rem"></i>รูปภาพ</button>'
-          + '</div>'
+          + _toggleHtml('vtype', gi, [
+              { val: 'text', icon: 'bi-type', label: 'ข้อความ' },
+              { val: 'image', icon: 'bi-image', label: 'รูปภาพ' }
+            ], group.type)
+          + _toggleHtml('vmode', gi, [
+              { val: 'set', icon: 'bi-tag', label: 'ตั้งราคา', title: 'ราคาของตัวเลือกในกลุ่มนี้คือราคาขายของสินค้า' },
+              { val: 'add', icon: 'bi-plus-circle', label: 'บวกเพิ่ม', title: 'ราคาของตัวเลือกในกลุ่มนี้จะบวกเพิ่มจากราคาหลัก' }
+            ], mode)
           + '<button type="button" class="btn btn-sm btn-outline-danger pill px-2" data-del-group="' + gi + '" title="ลบ Variant นี้">'
           + '<i class="bi bi-trash"></i>'
           + '</button>';
@@ -1222,9 +1517,9 @@
           const card = document.createElement('div');
           card.className = 'opt-card';
 
-          // ── Row 1: image area (image-type only) + label input + delete ──
+          // ── Row: image area (image-type only) + label + price + delete ──
           const topRow = document.createElement('div');
-          topRow.className = 'd-flex gap-2 align-items-center mb-2';
+          topRow.className = 'd-flex gap-2 align-items-center flex-wrap';
 
           if (group.type === 'image') {
             const hasSrc = !!(opt.imageDataURL || opt.image_file_id || opt.image);
@@ -1298,17 +1593,37 @@
             topRow.appendChild(imgBtns);
           }
 
-          // Label input (flex:1)
+          // Label input (flex)
           const labelInput = document.createElement('input');
           labelInput.type = 'text';
           labelInput.className = 'form-control form-control-sm';
           labelInput.placeholder = 'ชื่อตัวเลือก เช่น แดง, L';
           labelInput.value = opt.label || '';
-          labelInput.style.flex = '1';
+          labelInput.style.flex = '2 1 140px';
+          labelInput.style.minWidth = '0';
           labelInput.dataset.vi = gi;
           labelInput.dataset.oi = oi;
           labelInput.dataset.field = 'label';
           topRow.appendChild(labelInput);
+
+          // Price: full price for "set" groups, surcharge (may be 0) for "add" groups
+          const priceGroup = document.createElement('div');
+          priceGroup.className = 'input-group input-group-sm';
+          priceGroup.style.flex = '1 1 110px';
+          const priceSpan = document.createElement('span');
+          priceSpan.className = 'input-group-text';
+          priceSpan.textContent = mode === 'add' ? '+฿' : '฿';
+          const priceInput = document.createElement('input');
+          // Range is enforced by the SweetAlert validation below. Do not set
+          // min here, otherwise native form validation would block submit before
+          // the custom alert can explain zero/negative prices.
+          priceInput.type = 'number'; priceInput.step = '1';
+          priceInput.className = 'form-control';
+          priceInput.placeholder = mode === 'add' ? '0' : 'ราคา';
+          priceInput.value = (opt.price !== undefined && opt.price !== null && opt.price !== '') ? opt.price : '';
+          priceInput.dataset.vi = gi; priceInput.dataset.oi = oi; priceInput.dataset.field = 'price';
+          priceGroup.appendChild(priceSpan); priceGroup.appendChild(priceInput);
+          topRow.appendChild(priceGroup);
 
           // Delete option button
           const delOptBtn = document.createElement('button');
@@ -1321,54 +1636,6 @@
           topRow.appendChild(delOptBtn);
 
           card.appendChild(topRow);
-
-          // ── Row 2: price + weight + stock inputs ──
-          const botRow = document.createElement('div');
-          botRow.className = 'd-flex gap-2 align-items-center';
-
-          // ฿ price
-          const priceGroup = document.createElement('div');
-          priceGroup.className = 'input-group input-group-sm flex-grow-1';
-          const priceSpan = document.createElement('span');
-          priceSpan.className = 'input-group-text'; priceSpan.textContent = '฿';
-          const priceInput = document.createElement('input');
-          // Range is enforced by the SweetAlert validation below. Do not set
-          // min here, otherwise native form validation would block submit before
-          // the custom alert can explain zero/negative prices.
-          priceInput.type = 'number'; priceInput.step = '1';
-          priceInput.className = 'form-control'; priceInput.placeholder = 'ราคา';
-          priceInput.value = (opt.price !== undefined && opt.price !== null && opt.price !== '') ? opt.price : '';
-          priceInput.dataset.vi = gi; priceInput.dataset.oi = oi; priceInput.dataset.field = 'price';
-          priceGroup.appendChild(priceSpan); priceGroup.appendChild(priceInput);
-          botRow.appendChild(priceGroup);
-
-          // weight ก.
-          const weightGroup = document.createElement('div');
-          weightGroup.className = 'input-group input-group-sm flex-grow-1';
-          const weightInput = document.createElement('input');
-          weightInput.type = 'number'; weightInput.min = '0'; weightInput.step = '1';
-          weightInput.className = 'form-control'; weightInput.placeholder = 'น้ำหนัก';
-          weightInput.value = Number(opt.weight_grams) || 0;
-          weightInput.dataset.vi = gi; weightInput.dataset.oi = oi; weightInput.dataset.field = 'weight_grams';
-          const weightSpan = document.createElement('span');
-          weightSpan.className = 'input-group-text'; weightSpan.textContent = 'ก.';
-          weightGroup.appendChild(weightInput); weightGroup.appendChild(weightSpan);
-          botRow.appendChild(weightGroup);
-
-          // stock ชิ้น
-          const stockGroup = document.createElement('div');
-          stockGroup.className = 'input-group input-group-sm flex-grow-1';
-          const stockInput2 = document.createElement('input');
-          stockInput2.type = 'number'; stockInput2.min = '-1'; stockInput2.step = '1';
-          stockInput2.className = 'form-control'; stockInput2.placeholder = '∞';
-          stockInput2.value = (opt.stock !== undefined && opt.stock !== -1) ? opt.stock : '';
-          stockInput2.dataset.vi = gi; stockInput2.dataset.oi = oi; stockInput2.dataset.field = 'stock';
-          const stockSpan2 = document.createElement('span');
-          stockSpan2.className = 'input-group-text'; stockSpan2.textContent = 'ชิ้น';
-          stockGroup.appendChild(stockInput2); stockGroup.appendChild(stockSpan2);
-          botRow.appendChild(stockGroup);
-
-          card.appendChild(botRow);
           optWrap.appendChild(card);
         });
         card.appendChild(optWrap);
@@ -1382,31 +1649,60 @@
         container.appendChild(card);
       });
       _syncProductLevelInputs();
+      renderSkuTable();
     }
 
-    // Variant options store absolute prices. Checkout resolves multiple groups with
-    // last-group-wins semantics, so the minimum purchasable price is the minimum
-    // valid price in the last group (after every preceding group has been selected).
-    function _deriveVariantProductPrice(groups) {
-      if (!Array.isArray(groups) || !groups.length) return null;
-      let effectiveMin = null;
-      for (const group of groups) {
-        const options = Array.isArray(group?.options) ? group.options : [];
-        if (!options.length) return null;
-        let groupMin = Infinity;
-        for (const opt of options) {
-          const rawPrice = opt?.price;
-          const price = Number(rawPrice);
-          if (rawPrice === '' || rawPrice === null || rawPrice === undefined || !Number.isFinite(price) || price <= 0) return null;
-          groupMin = Math.min(groupMin, price);
-        }
-        effectiveMin = groupMin;
+    // Per-combination stock / weight / special price table.
+    function renderSkuTable() {
+      const wrap = document.getElementById('variantSkuSection');
+      if (!wrap) return;
+      const count = _variantComboCount();
+      if (!count) { wrap.innerHTML = ''; wrap.style.display = 'none'; return; }
+      wrap.style.display = '';
+      let html = '<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">'
+        + '<div class="fw-semibold small"><i class="bi bi-grid-3x3-gap me-1"></i>สต็อกและราคาของแต่ละแบบ (SKU)'
+        + ' <span class="text-muted fw-normal">· มีทั้งหมด ' + count + ' แบบ</span></div>';
+      if (count > VARIANT_MAX_COMBOS) {
+        wrap.innerHTML = html + '</div><div class="alert alert-danger py-2 px-3 small mb-0">สินค้านี้มีตัวเลือกรวมกันทั้งหมด '
+          + count + ' แบบ ซึ่งเกินจำนวนที่รองรับ (สูงสุด ' + VARIANT_MAX_COMBOS + ' แบบ) กรุณาลดจำนวนตัวเลือกลงก่อนบันทึก</div>';
+        return;
       }
-      return Number.isFinite(effectiveMin) ? effectiveMin : null;
+      html += '<div class="d-flex gap-1 align-items-center flex-wrap">'
+        + '<input type="number" min="-1" step="1" class="form-control form-control-sm" style="width:96px" placeholder="สต็อก (∞)" id="skuBulkStock">'
+        + '<input type="number" min="0" step="1" class="form-control form-control-sm" style="width:96px" placeholder="น้ำหนัก ก." id="skuBulkWeight">'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary pill" id="skuBulkApply">ใช้ค่าเดียวกันทุกแถว</button>'
+        + '</div></div>';
+      if (variantSkuNeedsReview) {
+        html += '<div class="alert alert-warning py-2 px-3 small mb-2"><i class="bi bi-exclamation-triangle me-1"></i>'
+          + 'สินค้านี้เคยนับสต็อกแยกตามกลุ่ม ระบบจึงคัดลอกจำนวนเดิมมาใส่ให้ทุกแบบไว้ก่อน'
+          + ' กรุณาตรวจสอบและแก้จำนวนของแต่ละแบบให้ตรงกับสินค้าที่มีจริงก่อนกดบันทึก</div>';
+      }
+      const preview = _variantPreviewProduct();
+      const formulaProduct = Object.assign({}, preview, { variant_skus: null });
+      html += '<div class="table-responsive"><table class="table table-sm align-middle mb-0">'
+        + '<thead><tr class="small text-muted"><th>ตัวเลือก</th><th class="text-end">ราคาตามสูตร</th>'
+        + '<th style="min-width:96px">ราคาพิเศษ</th><th style="min-width:96px">น้ำหนัก (ก.)</th><th style="min-width:96px">สต็อก</th></tr></thead><tbody>';
+      _variantComboRows().forEach(r => {
+        const e = _skuEntry(r.uidKey);
+        const k = escHtml(r.uidKey);
+        const val = v => (v === '' || v === null || v === undefined) ? '' : escHtml(String(v));
+        html += '<tr>'
+          + '<td class="small">' + escHtml(r.label) + '</td>'
+          + '<td class="text-end small text-muted">' + _bahtText(computeVariantUnitPrice(formulaProduct, r.sel)) + '</td>'
+          + '<td><input type="number" min="1" step="1" class="form-control form-control-sm" placeholder="ตามสูตร" data-sku-key="' + k + '" data-sku-field="price" value="' + val(e.price) + '"></td>'
+          + '<td><input type="number" min="0" step="1" class="form-control form-control-sm" placeholder="ค่าเริ่มต้น" data-sku-key="' + k + '" data-sku-field="weight_grams" value="' + val(e.weight_grams) + '"></td>'
+          + '<td><input type="number" min="-1" step="1" class="form-control form-control-sm" placeholder="∞" data-sku-key="' + k + '" data-sku-field="stock" value="' + (Number(e.stock) === -1 ? '' : val(e.stock)) + '"></td>'
+          + '</tr>';
+      });
+      html += '</tbody></table></div>'
+        + '<div class="text-muted mt-1" style="font-size:.72rem">ถ้าเว้นช่องสต็อกว่างไว้ แบบนั้นจะขายได้ไม่จำกัด · ราคาพิเศษจะใช้แทนราคาตามสูตรเฉพาะแบบนั้น'
+        + ' · ถ้าเว้นช่องน้ำหนักว่างไว้ ระบบจะใช้น้ำหนักของสินค้าแทน</div>';
+      wrap.innerHTML = html;
     }
 
     function _syncProductLevelInputs() {
       const hasVariants = variantGroups.length > 0;
+      const hasSet = hasVariants && _variantHasSetGroup();
       const priceInput  = document.querySelector('[name="price"]');
       const weightInput = document.querySelector('[name="weight_grams"]');
       const stockInput  = document.querySelector('[name="stock"]');
@@ -1415,7 +1711,6 @@
         priceHintEl = document.createElement('div');
         priceHintEl.id = 'variantPriceHint';
         priceHintEl.style.cssText = 'font-size:.72rem;color:#64748B;margin-top:3px;display:none';
-        priceHintEl.innerHTML = '<i class="bi bi-lock-fill me-1"></i>คำนวณจากราคาตัวเลือกสินค้า';
         const priceCol = document.getElementById('priceCol');
         if (priceCol) priceCol.appendChild(priceHintEl);
       }
@@ -1424,44 +1719,56 @@
         hintEl = document.createElement('div');
         hintEl.id = 'variantLevelHint';
         hintEl.style.cssText = 'font-size:.72rem;color:#64748B;margin-top:3px;display:none';
-        hintEl.innerHTML = '<i class="bi bi-info-circle me-1"></i>กำหนดได้ที่ตัวเลือกสินค้า';
+        hintEl.innerHTML = '<i class="bi bi-info-circle me-1"></i>กำหนดสต็อกแยกแต่ละแบบได้ในตารางด้านล่าง';
         const stockCol = document.getElementById('stockCol');
         if (stockCol) stockCol.appendChild(hintEl);
       }
       if (priceInput) {
-        if (hasVariants) {
+        if (hasSet) {
+          // A "set" group owns the price: show the cheapest combination, read-only.
           if (priceInput.dataset.variantLocked !== 'true') standaloneProductPrice = priceInput.value;
           priceInput.dataset.variantLocked = 'true';
           priceInput.disabled = true;
           priceInput.placeholder = 'คำนวณอัตโนมัติ';
-          const derivedPrice = _deriveVariantProductPrice(variantGroups);
+          const derivedPrice = deriveVariantMinPrice(_variantPreviewProduct());
           priceInput.value = derivedPrice === null ? '' : String(derivedPrice);
+          priceHintEl.innerHTML = '<i class="bi bi-lock-fill me-1"></i>ระบบคำนวณให้อัตโนมัติจากแบบที่ราคาถูกที่สุด';
         } else {
           if (priceInput.dataset.variantLocked === 'true') priceInput.value = standaloneProductPrice;
           delete priceInput.dataset.variantLocked;
           priceInput.disabled = false;
           priceInput.placeholder = '';
+          priceHintEl.innerHTML = '<i class="bi bi-plus-circle me-1"></i>ราคาเริ่มต้นของสินค้า ตัวเลือกแบบ "บวกเพิ่ม" จะบวกเพิ่มจากราคานี้';
         }
         priceHintEl.style.display = hasVariants ? '' : 'none';
       }
       if (weightInput) {
-        weightInput.disabled = hasVariants;
-        weightInput.placeholder = hasVariants ? 'กำหนดที่ตัวเลือก' : '0';
-        if (hasVariants) weightInput.value = '';
+        // Product weight stays editable: it is the default for combinations without their own weight.
+        weightInput.disabled = false;
+        weightInput.placeholder = hasVariants ? 'น้ำหนักเริ่มต้น' : '0';
       }
       if (stockInput) {
         stockInput.disabled = hasVariants;
-        stockInput.placeholder = hasVariants ? 'กำหนดที่ตัวเลือก' : '-1';
+        stockInput.placeholder = hasVariants ? 'ดูตารางด้านล่าง' : '-1';
         if (hasVariants) stockInput.value = '';
         hintEl.style.display = hasVariants ? '' : 'none';
       }
     }
 
+    function _isWholeNumberText(v, min) {
+      if (v === '' || v === null || v === undefined) return true;
+      const n = Number(v);
+      return Number.isFinite(n) && Math.floor(n) === n && n >= min;
+    }
+
     function _collectVariantValidationIssues() {
       const issues = [];
       const groupNames = new Map();
+      const setGroups = [];
       variantGroups.forEach((group, gi) => {
         const groupNo = gi + 1;
+        const mode = _variantGroupPriceMode(group);
+        if (mode === 'set') setGroups.push(gi);
         const groupName = String(group?.name || '').trim();
         const groupKey = groupName.toLowerCase();
         if (!groupName) {
@@ -1498,11 +1805,12 @@
           }
           const rawPrice = opt?.price;
           const price = Number(rawPrice);
-          if (rawPrice === '' || rawPrice === null || rawPrice === undefined || !Number.isFinite(price) || price <= 0) {
-            issues.push({
-              message: 'Variant กลุ่มที่ ' + groupNo + ' ตัวเลือกที่ ' + optionNo + ': ราคาต้องมากกว่า 0',
-              selector: '[data-vi="' + gi + '"][data-oi="' + oi + '"][data-field="price"]'
-            });
+          const priceSelector = '[data-vi="' + gi + '"][data-oi="' + oi + '"][data-field="price"]';
+          const missing = rawPrice === '' || rawPrice === null || rawPrice === undefined || !Number.isFinite(price);
+          if (mode === 'add' && (missing || price < 0)) {
+            issues.push({ message: 'Variant กลุ่มที่ ' + groupNo + ' ตัวเลือกที่ ' + optionNo + ': กรุณาใส่ราคาบวกเพิ่มตั้งแต่ 0 ขึ้นไป (ใส่ 0 ได้ถ้าตัวเลือกนี้ไม่ต้องบวกเพิ่ม)', selector: priceSelector });
+          } else if (mode === 'set' && (missing || price <= 0)) {
+            issues.push({ message: 'Variant กลุ่มที่ ' + groupNo + ' ตัวเลือกที่ ' + optionNo + ': ราคาต้องมากกว่า 0', selector: priceSelector });
           }
         });
         optionNames.forEach(entry => {
@@ -1526,12 +1834,57 @@
           selectors
         });
       });
+      if (setGroups.length > 1) {
+        const selectors = setGroups.map(gi => '.vmode-toggle[data-vi="' + gi + '"]');
+        issues.push({
+          message: 'สินค้าหนึ่งชิ้นมีกลุ่มแบบ "ตั้งราคา" ได้เพียง 1 กลุ่ม แต่ตอนนี้มี ' + setGroups.length + ' กลุ่ม กรุณาเลือกกลุ่มหลักไว้ 1 กลุ่ม แล้วเปลี่ยนกลุ่มอื่นเป็น "บวกเพิ่ม" หรือใส่ "ราคาพิเศษ" ให้แต่ละแบบในตารางสต็อก',
+          selector: selectors[0],
+          selectors
+        });
+      }
+      if (variantGroups.length && !setGroups.length) {
+        const base = Number(document.querySelector('[name="price"]')?.value);
+        if (!Number.isFinite(base) || base <= 0) {
+          issues.push({
+            message: 'สินค้านี้ไม่มีกลุ่มแบบ "ตั้งราคา" ระบบจึงใช้ราคาหลักของสินค้าเป็นราคาเริ่มต้น กรุณาใส่ราคาหลักให้มากกว่า 0',
+            selector: '[name="price"]',
+            global: true
+          });
+        }
+      }
+      const comboCount = _variantComboCount();
+      if (comboCount > VARIANT_MAX_COMBOS) {
+        issues.push({
+          message: 'สินค้านี้มีตัวเลือกรวมกันทั้งหมด ' + comboCount + ' แบบ ซึ่งเกินจำนวนที่รองรับ (สูงสุด ' + VARIANT_MAX_COMBOS + ' แบบ) กรุณาลดจำนวนตัวเลือกลง',
+          selector: '#variantSkuSection',
+          global: true
+        });
+      } else {
+        _variantComboRows().forEach(r => {
+          const e = _skuEntry(r.uidKey);
+          const sel = f => '[data-sku-key="' + r.uidKey + '"][data-sku-field="' + f + '"]';
+          if (!_isWholeNumberText(e.stock, -1)) {
+            issues.push({ message: 'สต็อกของแบบ "' + r.label + '" ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด', selector: sel('stock'), global: true });
+          }
+          if (e.weight_grams !== '' && !(Number(e.weight_grams) >= 0)) {
+            issues.push({ message: 'น้ำหนักของแบบ "' + r.label + '" ต้องเป็น 0 กรัมขึ้นไป', selector: sel('weight_grams'), global: true });
+          }
+          if (e.price !== '' && !(Number(e.price) > 0)) {
+            issues.push({ message: 'ราคาพิเศษของแบบ "' + r.label + '" ต้องมากกว่า 0 หรือเว้นว่างไว้เพื่อใช้ราคาตามสูตร', selector: sel('price'), global: true });
+          }
+        });
+      }
       return issues;
     }
 
     function _clearVariantValidationMarkers() {
-      document.querySelectorAll('#variantEditor .is-invalid').forEach(el => el.classList.remove('is-invalid'));
+      document.querySelectorAll('#variantEditor .is-invalid, #variantSkuSection .is-invalid, [name="price"].is-invalid')
+        .forEach(el => el.classList.remove('is-invalid'));
       document.querySelectorAll('#variantEditor .border-danger').forEach(el => el.classList.remove('border-danger'));
+    }
+
+    function _variantIssueField(issue, selector) {
+      return issue.global ? document.querySelector(selector) : document.querySelector('#variantEditor ' + selector);
     }
 
     async function _showVariantValidationIssues(issues) {
@@ -1539,7 +1892,7 @@
       issues.forEach(issue => {
         const selectors = issue.selectors || [issue.selector];
         selectors.forEach(selector => {
-          const field = document.querySelector('#variantEditor ' + selector);
+          const field = _variantIssueField(issue, selector);
           if (field) field.classList.add('is-invalid');
         });
         if (issue.groupSelector) {
@@ -1555,11 +1908,42 @@
         confirmButtonText: 'ตกลง',
         confirmButtonColor: '#f59e0b'
       });
-      const first = issues[0] && document.querySelector('#variantEditor ' + issues[0].selector);
+      const first = issues[0] && _variantIssueField(issues[0], issues[0].selector);
       if (first) {
         first.scrollIntoView({ behavior: 'smooth', block: 'center' });
         if (typeof first.focus === 'function') first.focus({ preventScroll: true });
       }
+    }
+
+    // SKU payload keyed by variant_key (only combinations of the current groups).
+    function _buildVariantSkusPayload() {
+      const out = {};
+      _variantComboRows().forEach(r => {
+        const e = _skuEntry(r.uidKey);
+        const entry = { stock: (e.stock === '' || e.stock === null || e.stock === undefined) ? -1 : Number(e.stock) };
+        if (e.weight_grams !== '' && Number(e.weight_grams) > 0) entry.weight_grams = Number(e.weight_grams);
+        if (e.price !== '' && Number(e.price) > 0) entry.price = Number(e.price);
+        out[_buildVariantKey(r.sel)] = entry;
+      });
+      return out;
+    }
+
+    // Load SKU state from a product (SKU map, or derived from legacy option stock).
+    function _loadVariantSkuState(p) {
+      variantSkuState = {};
+      const src = (p.variant_skus && typeof p.variant_skus === 'object' && Object.keys(p.variant_skus).length) ? p.variant_skus : null;
+      const legacyProduct = Object.assign({}, p, { variant_skus: null });
+      const optionWeightProduct = Object.assign({}, p, { weight_grams: 0, variant_skus: null });
+      _variantComboRows().forEach(r => {
+        const e = src ? src[_buildVariantKey(r.sel)] : null;
+        const optWeight = resolveVariantSku(optionWeightProduct, r.sel).weight_grams;
+        variantSkuState[r.uidKey] = {
+          stock: src ? (e ? _variantStockNumber(e.stock, 0) : 0) : resolveVariantSku(legacyProduct, r.sel).stock,
+          weight_grams: (e && Number(e.weight_grams) > 0) ? Number(e.weight_grams) : (optWeight > 0 ? optWeight : ''),
+          price: (e && Number(e.price) > 0) ? Number(e.price) : ''
+        };
+      });
+      variantSkuNeedsReview = !src && variantGroups.length > 1;
     }
 
     /* ===== Extra Images Strip ===== */
@@ -1657,23 +2041,31 @@
       if (oi !== undefined) {
         if (field === 'price') {
           variantGroups[+vi].options[+oi][field] = el.value === '' ? '' : Number(el.value);
-        } else if (field === 'weight_grams' || field === 'stock') {
-          variantGroups[+vi].options[+oi][field] = el.value === '' ? (field === 'stock' ? -1 : 0) : Number(el.value);
         } else {
           variantGroups[+vi].options[+oi][field] = el.value;
         }
       } else {
         variantGroups[+vi][field] = el.value;
       }
-      if (field === 'price') _syncProductLevelInputs();
+      // Labels and prices feed the SKU table (row names / formula price).
+      _syncProductLevelInputs();
+      renderSkuTable();
     });
-    // vtype toggle buttons (click) + file input change (variant image)
+    // vtype / price-mode toggle buttons (click)
     document.getElementById('variantEditor').addEventListener('click', e => {
       const btn = e.target.closest('.vtype-btn');
       if (btn && btn.dataset.vi !== undefined && btn.dataset.val) {
         variantGroups[+btn.dataset.vi].type = btn.dataset.val;
         renderVariantEditor();
         return;
+      }
+      const modeBtn = e.target.closest('.vmode-btn');
+      if (modeBtn && modeBtn.dataset.vi !== undefined && modeBtn.dataset.val) {
+        const g = variantGroups[+modeBtn.dataset.vi];
+        g.price_mode = modeBtn.dataset.val;
+        // An empty surcharge defaults to +0 so "add" groups are valid right away.
+        if (g.price_mode === 'add') (g.options || []).forEach(o => { if (o.price === '' || o.price == null) o.price = 0; });
+        renderVariantEditor();
       }
     });
     document.getElementById('variantEditor').addEventListener('change', e => {
@@ -1713,11 +2105,51 @@
       const addO = e.target.closest('[data-add-opt]');
       if (delG) { variantGroups.splice(+delG.dataset.delGroup, 1); renderVariantEditor(); }
       if (delO) { const [vi, oi] = delO.dataset.delOpt.split('-').map(Number); variantGroups[vi].options.splice(oi, 1); renderVariantEditor(); }
-      if (addO) { variantGroups[+addO.dataset.addOpt].options.push({ label: '', price: '', weight_grams: 0, stock: -1 }); renderVariantEditor(); }
+      if (addO) {
+        const g = variantGroups[+addO.dataset.addOpt];
+        g.options.push({ _uid: _newVariantUid(), label: '', price: _variantGroupPriceMode(g) === 'add' ? 0 : '', weight_grams: 0 });
+        renderVariantEditor();
+      }
+    });
+    // SKU table — per-combination stock / weight / special price
+    document.getElementById('variantSkuSection').addEventListener('input', e => {
+      const el = e.target, key = el.dataset.skuKey, field = el.dataset.skuField;
+      if (!key || !field) return;
+      el.classList.remove('is-invalid');
+      const entry = _skuEntry(key);
+      if (field === 'stock') entry.stock = el.value === '' ? -1 : Number(el.value);
+      else entry[field] = el.value === '' ? '' : Number(el.value);
+      if (field === 'price') _syncProductLevelInputs();
+    });
+    document.getElementById('variantSkuSection').addEventListener('click', e => {
+      if (!e.target.closest('#skuBulkApply')) return;
+      const stockEl = document.getElementById('skuBulkStock');
+      const weightEl = document.getElementById('skuBulkWeight');
+      const stockVal = stockEl ? stockEl.value : '';
+      const weightVal = weightEl ? weightEl.value : '';
+      if (stockVal === '' && weightVal === '') {
+        Swal.fire({ icon: 'info', title: 'กรุณาใส่จำนวนสต็อกหรือน้ำหนักก่อน',
+          text: 'ใส่ค่าที่ต้องการในช่องข้างปุ่มนี้ แล้วระบบจะนำค่านั้นไปใส่ให้ทุกแบบในตาราง',
+          confirmButtonText: 'ตกลง', confirmButtonColor: '#111827' });
+        return;
+      }
+      _variantComboRows().forEach(r => {
+        const entry = _skuEntry(r.uidKey);
+        if (stockVal !== '') entry.stock = Number(stockVal);
+        if (weightVal !== '') entry.weight_grams = Number(weightVal);
+      });
+      renderSkuTable();
+    });
+    // ราคาฐาน (add-only products) changes the formula prices shown in the SKU table
+    document.querySelector('[name="price"]')?.addEventListener('input', () => {
+      if (variantGroups.length && !_variantHasSetGroup()) renderSkuTable();
     });
     // ปุ่มเพิ่ม Variant group
     document.getElementById('btnAddVariant')?.addEventListener('click', () => {
-      variantGroups.push({ name: '', type: 'image', options: [{ label: '', price: '', weight_grams: 0, stock: -1, image: '' }] });
+      // First group sets the price; later groups add on top by default.
+      const mode = _variantHasSetGroup() ? 'add' : 'set';
+      variantGroups.push({ name: '', type: 'image', price_mode: mode,
+        options: [{ _uid: _newVariantUid(), label: '', price: mode === 'add' ? 0 : '', weight_grams: 0, image: '' }] });
       renderVariantEditor();
     });
 
@@ -1735,7 +2167,7 @@
       document.getElementById('saleStartsAt').value = '';
       document.getElementById('saleEndsAt').value = '';
       _onSaleModeChange();
-      variantGroups = []; renderVariantEditor();
+      variantGroups = []; variantSkuState = {}; variantSkuNeedsReview = false; renderVariantEditor();
       extraImagesState = []; renderExtraImgStrip();
       _pendingShippingRestore = null;
       _restoreShippingSelection([]);
@@ -1777,12 +2209,16 @@
         ...g,
         options: (g.options || []).map(o => ({
           ...o,
+          _uid: _newVariantUid(),
           price: o.price !== undefined ? Number(o.price)
                : (o.delta !== undefined ? Number(p.price||0) + Number(o.delta||0) : Number(p.price||0)),
-          weight_grams: Number(o.weight_grams||0),
-          stock: o.stock !== undefined ? Number(o.stock) : -1
+          weight_grams: Number(o.weight_grams||0)
         }))
       }));
+      // Per-combination stock/weight/price (legacy products: derived from option stock).
+      _loadVariantSkuState(p);
+      // Add-only products keep their own base price; set-group products derive it.
+      if (variantGroups.length && !_variantHasSetGroup()) standaloneProductPrice = form.price.value;
       renderVariantEditor();
       extraImagesState = (p.extra_images || []).map(img => ({ driveFileId: img.drive_file_id || '', url: img.url || '', dataURL: '' }));
       renderExtraImgStrip();
@@ -1847,6 +2283,7 @@
         const idx = items.findIndex(x => String(x.id) === String(id));
         if (idx > -1) items.splice(idx, 1);
       });
+      _pgTotal = Math.max(0, _pgTotal - backup.length);
       render();
       try {
         const r = await _rpc('productBulkDeleteRpc', ids);
@@ -1857,6 +2294,7 @@
         updateBulkDeleteBar();
       } catch (err) {
         backup.forEach(p => items.push(p));
+        _pgTotal += backup.length;
         render();
         hideHUD('err', 'ลบไม่สำเร็จ');
         showToast('ลบไม่สำเร็จ: ' + err.message);
@@ -1877,7 +2315,7 @@
       delModal.hide();
       const idx = items.findIndex(x => String(x.id) === String(id));
       const backup = idx > -1 ? { ...items[idx] } : null;
-      if (idx > -1) { items.splice(idx, 1); render() }
+      if (idx > -1) { items.splice(idx, 1); _pgTotal = Math.max(0, _pgTotal - 1); render() }
       showHUD('กำลังลบ...');
       try {
         await _rpc('productDeleteRpc', id);
@@ -1887,7 +2325,7 @@
         await load();
       } catch (err) {
         if (isCurrentOp(id, token)) {
-          if (backup) { items.splice(idx, 0, backup); render() }
+          if (backup) { items.splice(idx, 0, backup); _pgTotal++; render() }
           hideHUD('err', 'ลบไม่สำเร็จ');
           showToast('ลบไม่สำเร็จ: ' + err.message);
         }
@@ -1911,11 +2349,14 @@
       // Serialize only after raw UI state passes validation. Never silently drop
       // an incomplete group or option, because that can turn a variant product
       // into a different product shape without the admin noticing.
+      // Weight and stock live per combination in variant_skus; options carry only
+      // label, price (full price or surcharge per price_mode) and image.
       const variants = variantGroups.map(g => ({
           name: String(g.name).trim(),
           type: g.type || 'text',
+          price_mode: _variantGroupPriceMode(g),
           options: (g.options || []).map(o => {
-              const opt = { label: String(o.label).trim(), price: Number(o.price), weight_grams: Number(o.weight_grams)||0, stock: (o.stock !== undefined ? Number(o.stock) : -1) };
+              const opt = { label: String(o.label).trim(), price: Number(o.price), weight_grams: 0 };
               if (g.type === 'image') {
                 if (o.imageDataURL) {
                   const mime = o.imageDataURL.substring(5, o.imageDataURL.indexOf(';')) || 'image/jpeg';
@@ -1947,10 +2388,14 @@
       const payload = {
         title: form.title.value.trim(),
         desc: form.desc.value.trim(),
-        price: variants.length > 0 ? Number(_deriveVariantProductPrice(variantGroups)) : Math.max(0, Number(form.price.value || 0)),
+        // With a "set" group the server derives the price; otherwise this is the base.
+        price: (variants.length > 0 && _variantHasSetGroup())
+          ? Number(deriveVariantMinPrice(_variantPreviewProduct()) || 0)
+          : Math.max(0, Number(form.price.value || 0)),
         badge: form.badge.value.trim(),
         weight_grams: Number(form.weight_grams.value || 0),
         stock: variants.length > 0 ? 0 : (form.stock.value !== '' ? Number(form.stock.value) : -1),
+        variant_skus: variants.length > 0 ? _buildVariantSkusPayload() : null,
         allowed_shipping_ids: _checkedShippingIds,
         sale_mode: document.getElementById('saleMode').value,
         sale_starts_at: (function(){
@@ -2077,6 +2522,8 @@
           image_drive_file_id: '',
           extra_images: extraImagesState.map(img => ({ drive_file_id: img.driveFileId, url: img.url || img.dataURL })),
         });
+        // Keep the "รวม N รายการ" / page info in step with the optimistic row.
+        _pgTotal++;
         render();
         showHUD('กำลังเพิ่มสินค้า...');
         try {
@@ -2104,7 +2551,8 @@
           showToast('เพิ่มสินค้าสำเร็จ');
         } catch (err) {
           if (isCurrentOp(tempId, token)) {
-            const i = items.findIndex(x => String(x.id) === String(tempId)); if (i > -1) { items.splice(i, 1); render() }
+            const i = items.findIndex(x => String(x.id) === String(tempId));
+            if (i > -1) { items.splice(i, 1); _pgTotal = Math.max(0, _pgTotal - 1); render() }
             hideHUD('err', 'เพิ่มไม่สำเร็จ');
             showToast('เพิ่มไม่สำเร็จ: ' + err.message);
           }

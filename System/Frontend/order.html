@@ -3329,7 +3329,28 @@
       var hasVariants = (p.variants || []).some(function(g) { return g.options && g.options.length; });
       var variantTotal = 0; var variantHasInfinite = false;
       var variantsHtml = '';
-      (p.variants || []).forEach(function(g) {
+      var skuRows = Array.isArray(p.skus) ? p.skus : [];
+      if (hasVariants && skuRows.length) {
+        // One stock per combination (SKU), e.g. "S / ดำ", matching what checkout deducts.
+        if (skuRows.some(function(r) { return r.needs_review; })) {
+          variantsHtml += '<div class="alert alert-warning py-1 px-2 mt-2 mb-0" style="font-size:.72rem">'
+            + '<i class="bi bi-exclamation-triangle me-1"></i>สินค้านี้เคยนับสต็อกแยกตามกลุ่ม ระบบจึงคัดลอกจำนวนเดิมมาใส่ให้ทุกแบบไว้ก่อน'
+            + ' กรุณาตรวจสอบจำนวนแล้วกดบันทึก เพื่อเริ่มนับสต็อกแยกตามแต่ละแบบ</div>';
+        }
+        variantsHtml += '<div class="mt-2 ps-2 border-start border-2 d-flex flex-wrap gap-2" style="border-color:#e5e7eb!important">';
+        skuRows.forEach(function(r) {
+          var sStock = Number(r.stock);
+          if (sStock === -1) variantHasInfinite = true; else variantTotal += Math.max(0, sStock);
+          variantsHtml += '<div class="d-flex align-items-center gap-1" style="font-size:.8rem">';
+          variantsHtml += '<span style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + escHtml(r.label) + '">' + escHtml(r.label) + '</span>';
+          variantsHtml += '<div class="input-group input-group-sm" style="width:90px">';
+          variantsHtml += '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + (sStock === -1 ? '' : sStock) + '" data-pid="' + escHtml(p.id) + '" data-field="sku" data-key="' + escHtml(r.key) + '">';
+          variantsHtml += '<span class="input-group-text" style="font-size:.7rem;padding:2px 5px">ชิ้น</span>';
+          variantsHtml += '</div></div>';
+        });
+        variantsHtml += '</div>';
+      }
+      if (!skuRows.length) (p.variants || []).forEach(function(g) {
         if (!(g.options && g.options.length)) return;
         variantsHtml += '<div class="mt-2 ps-2 border-start border-2" style="border-color:#e5e7eb!important">';
         variantsHtml += '<div class="text-muted small mb-1" style="font-size:.72rem">' + g.name + '</div>';
@@ -3407,12 +3428,14 @@
     inputs.forEach(function(inp) {
       if (inp.disabled) return; // skip readonly product totals (variant products)
       var pid = inp.dataset.pid;
-      if (!updatesMap[pid]) updatesMap[pid] = { productId: pid, variantStocks: {} };
+      if (!updatesMap[pid]) updatesMap[pid] = { productId: pid };
       var val = inp.value !== '' ? Number(inp.value) : -1;
       if (inp.dataset.field === 'product') {
         updatesMap[pid].stock = val;
+      } else if (inp.dataset.field === 'sku') {
+        (updatesMap[pid].skuStocks = updatesMap[pid].skuStocks || {})[inp.dataset.key] = val;
       } else if (inp.dataset.field === 'variant') {
-        updatesMap[pid].variantStocks[inp.dataset.label] = val;
+        (updatesMap[pid].variantStocks = updatesMap[pid].variantStocks || {})[inp.dataset.label] = val;
       }
     });
     var updates = Object.values(updatesMap);

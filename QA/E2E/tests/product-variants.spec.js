@@ -63,4 +63,31 @@ test.describe('product variant selection in Chromium', () => {
     await selectVariant(page, 'M');
     await expect(priceEl).toHaveText('฿550'); // option M = base + 50
   });
+  test('set + add pricing: M + Brown = 150 + 20', async ({ page }) => {
+    const fixture = await prepareFixture(page, 'happy-path-variant-sku');
+    currentRunId = fixture.runId;
+
+    await openProductDetails(page, fixture.product.title);
+    const priceEl = await appLocator(page, '#productDetailPrice');
+    await expect(priceEl).toHaveText('฿100'); // S + Black (+0)
+
+    await selectVariant(page, 'M');
+    await expect(priceEl).toHaveText('฿150'); // M + Black
+    await selectVariant(page, 'Brown');
+    await expect(priceEl).toHaveText('฿170'); // M + Brown (+20)
+  });
+
+  test('sold-out combination is flagged and jumps to an in-stock one', async ({ page }) => {
+    const fixture = await prepareFixture(page, 'happy-path-variant-sku');
+    currentRunId = fixture.runId;
+
+    await openProductDetails(page, fixture.product.title);
+    const brown = await appLocator(page, '#productDetailsModal .variant-option[data-option-label="Brown"]');
+    // S is preselected and S/Brown has 0 stock — Brown is marked but still clickable.
+    await expect(brown).toHaveClass(/oos-combo/);
+    await selectVariant(page, 'Brown');
+    const priceEl = await appLocator(page, '#productDetailPrice');
+    await expect(priceEl).toHaveText('฿170'); // jumped to M + Brown
+    await expect(await appLocator(page, '#productDetailsModal .variant-option[data-option-label="M"]')).toHaveClass(/selected/);
+  });
 });

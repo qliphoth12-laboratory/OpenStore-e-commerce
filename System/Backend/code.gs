@@ -164,7 +164,7 @@ function sheetProd_(){
   // sale_mode (col 20) is the single source of truth for sale status.
   // active, sale_enabled, sale_no_end_date remain in the sheet for historical
   // compatibility but are no longer read by active code paths.
-  const head = ['id','title','desc','price','badge','image_drive_file_id','image_url','created_at','updated_at','active','variants_json','extra_images_json','weight_grams','allowed_shipping_ids','stock','sale_enabled','sale_starts_at','sale_ends_at','sale_no_end_date','sale_mode'];
+  const head = ['id','title','desc','price','badge','image_drive_file_id','image_url','created_at','updated_at','active','variants_json','extra_images_json','weight_grams','allowed_shipping_ids','stock','sale_enabled','sale_starts_at','sale_ends_at','sale_no_end_date','sale_mode','variant_skus_json'];
   const firstCell = sh.getLastColumn() > 0 ? sh.getRange(1,1).getValue() : '';
   const curCols = sh.getLastColumn();
   if(firstCell !== 'id'){
@@ -353,7 +353,7 @@ function rebuildSnap_() {
   try {
     const sh = sheetProd_();
     const n = sh.getLastRow();
-    const rows = (n<2)? [] : sh.getRange(2,1,n-1,20).getValues().map(r=>{
+    const rows = (n<2)? [] : sh.getRange(2,1,n-1,PROD_COL_VARIANT_SKUS).getValues().map(r=>{
       var saleMode = String(r[19]||'').trim().toLowerCase();
       if (saleMode !== 'disabled' && saleMode !== 'always' && saleMode !== 'scheduled') {
         // Defensive fallback if backfill hasn't run on this row yet.
@@ -385,9 +385,11 @@ function rebuildSnap_() {
         stock:(function(){ var v=Number(r[14]); return isNaN(v) ? -1 : v; })(),
         sale_starts_at: String(r[16]||''),
         sale_ends_at: String(r[17]||''),
-        sale_mode: saleMode
+        sale_mode: saleMode,
+        variant_skus: _parseVariantSkusCell_(r[PROD_COL_VARIANT_SKUS - 1])
       };
     });
+    rows.forEach(attachVariantSkuSnapshot_);
     applyPromotionsToProducts_(rows, new Date());
     applySaleStatusToProducts_(rows, new Date());
     setSnap_(rows);
@@ -398,6 +400,30 @@ function rebuildSnap_() {
   } finally {
     try { lock.releaseLock(); } catch(_) {}
   }
+}
+
+// Snapshot fields derived from variants + SKUs (mutates the product row):
+//   variant_skus / variant_skus_source ('sku' | 'legacy' | '')
+//   options[].stock — SKU products: display aggregate per option
+//   min_price — lowest purchasable unit price (cards, publishability, sorting)
+function attachVariantSkuSnapshot_(prod) {
+  var groups = Array.isArray(prod.variants) ? prod.variants : [];
+  if (!groups.length) {
+    prod.variant_skus = null;
+    prod.variant_skus_source = '';
+    prod.min_price = Number(prod.price) || 0;
+    return prod;
+  }
+  if (prod.variant_skus) {
+    prod.variant_skus_source = 'sku';
+    prod.variants = annotateOptionStockFromSkus_(groups, prod.variant_skus);
+  } else {
+    prod.variant_skus = null;
+    prod.variant_skus_source = 'legacy';
+  }
+  var derived = deriveVariantProductPrice_(prod.variants, prod.price, prod.variant_skus);
+  prod.min_price = derived !== null ? derived : (Number(prod.price) || 0);
+  return prod;
 }
 
 // Patch product/variant stock in the cached snapshot in-place without re-reading
@@ -417,6 +443,13 @@ function _patchSnapshotStock_(updates) {
       var prod = byId[String(upd.product_id)];
       if (!prod) continue;
       if (typeof upd.prodStock === 'number') { prod.stock = upd.prodStock; patched = true; }
+      if (upd.skus && typeof upd.skus === 'object' && prod.variant_skus) {
+        // SKU product: replace the SKU map and recompute per-option display stock.
+        prod.variant_skus = upd.skus;
+        prod.variants = annotateOptionStockFromSkus_(prod.variants || [], upd.skus);
+        patched = true;
+        continue;
+      }
       if (Array.isArray(upd.variants) && Array.isArray(prod.variants)) {
         // Pre-index destination groups by name, and each group's options by label,
         // for O(1) lookups instead of O(n) .filter() chains. Index is per-product,
@@ -682,7 +715,8 @@ function appendProd_(obj){
     sw.starts_at || '',
     sw.ends_at || '',
     legacyNoEndDate,
-    saleMode]);
+    saleMode,
+    (obj.variant_skus && (obj.variants||[]).length) ? JSON.stringify(obj.variant_skus) : '']);
   rebuildSnap_(); return id;
 }
 
@@ -1550,8 +1584,8 @@ function productListRpc(tokenOrOpts, optsArg){
 
   if(sort==='name-asc')       items.sort((a,b)=>String(a.title).localeCompare(String(b.title)));
   else if(sort==='name-desc') items.sort((a,b)=>String(b.title).localeCompare(String(a.title)));
-  else if(sort==='price-asc') items.sort((a,b)=>Number(a.price)-Number(b.price));
-  else if(sort==='price-desc')items.sort((a,b)=>Number(b.price)-Number(a.price));
+  else if(sort==='price-asc') items.sort((a,b)=>_productSortPrice_(a)-_productSortPrice_(b));
+  else if(sort==='price-desc')items.sort((a,b)=>_productSortPrice_(b)-_productSortPrice_(a));
   else                        items = items.slice().reverse(); // "ล่าสุด"
 
   const off = Number(opts.offset||0);
@@ -1604,10 +1638,25 @@ function productCreateRpc(token, payload){
     if (!variantsR.ok) return { ok:false, error:variantsR.error };
     p.variants = variantsR.value;
     if (p.variants.length) {
-      var derivedPrice = deriveVariantProductPrice_(p.variants, p.price);
-      if (derivedPrice === null) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
-      p.price = derivedPrice;
+      var createSkusR = buildVariantSkusForSave_(p.variants, p.variant_skus, null);
+      if (!createSkusR.ok) return { ok:false, error:createSkusR.error };
+      p.variant_skus = createSkusR.value;
+      if (hasVariantSetGroup_(p.variants)) {
+        var derivedPrice = deriveVariantProductPrice_(p.variants, p.price, p.variant_skus);
+        if (derivedPrice === null) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
+        p.price = derivedPrice;
+      } else {
+        // All groups add on top of product.price, which therefore stays the base.
+        var createBaseR = validateVariantBasePrice_(p.variants, p.price);
+        if (!createBaseR.ok) return { ok:false, error:createBaseR.error };
+        p.price = Number(p.price);
+      }
+      p.variants = stripVariantOptionStock_(p.variants);
+    } else {
+      p.variant_skus = null;
     }
+  } else {
+    p.variant_skus = null;
   }
   if (Array.isArray(p.extra_images)) {
     for (var ei=0; ei<p.extra_images.length; ei++) {
@@ -1655,6 +1704,7 @@ function productCreateRpc(token, payload){
     title:p.title, desc:p.desc, price:p.price,
     badge:p.badge, image_drive_file_id:driveId, image_url:url,
     variants:varResult.variants, extra_images:extraResult.images,
+    variant_skus:p.variant_skus,
     weight_grams:p.weight_grams, allowed_shipping_ids:p.allowed_shipping_ids,
     stock: _createStock,
     sale_mode: saleMode,
@@ -1676,7 +1726,7 @@ function productUpdateRpc(token, id, patch){
   const rowNo = sheetRowOfId_(id);
   if (rowNo < 0) return { ok:false, error:'not found' };
 
-  const v = sh.getRange(rowNo,1,1,20).getValues()[0];
+  const v = sh.getRange(rowNo,1,1,PROD_COL_VARIANT_SKUS).getValues()[0];
   var existingMode = String(v[19]||'').trim().toLowerCase();
   if (existingMode !== 'disabled' && existingMode !== 'always' && existingMode !== 'scheduled') {
     existingMode = _computeSaleModeFromLegacy_(v[9], v[15], v[16], v[17]);
@@ -1692,7 +1742,8 @@ function productUpdateRpc(token, id, patch){
     stock:(function(){ var s=Number(v[14]); return isNaN(s) ? -1 : s; })(),
     sale_starts_at: String(v[16]||''),
     sale_ends_at: String(v[17]||''),
-    sale_mode: existingMode
+    sale_mode: existingMode,
+    variant_skus: _parseVariantSkusCell_(v[PROD_COL_VARIANT_SKUS - 1])
   };
 
   // --- INPUT VALIDATION ---
@@ -1732,20 +1783,40 @@ function productUpdateRpc(token, id, patch){
     }
   }
 
-  // Keep product.price authoritative for variant products without changing the
-  // RPC payload shape. Recompute when variants are submitted, or when a caller
-  // tries to patch only the root price of an existing variant product.
-  var variantsForDerivedPrice = Array.isArray(patch.variants) ? patch.variants : rec.variants;
-  if (Array.isArray(variantsForDerivedPrice) && variantsForDerivedPrice.length &&
-      (patch.variants !== undefined || patch.price !== undefined)) {
-    var derivedPrice = deriveVariantProductPrice_(variantsForDerivedPrice, rec.price);
-    if (derivedPrice === null) {
-      if (patch.variants !== undefined) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
-      // Do not let a price-only patch corrupt a legacy variant record that cannot
-      // be derived. Preserve its current root price until its variants are edited.
-      delete patch.price;
+  // SKUs to persist: recomputed whenever variants or variant_skus are patched.
+  var groupsAfter = Array.isArray(patch.variants) ? patch.variants : (rec.variants || []);
+  var skusAfter = rec.variant_skus;
+  var skusPatched = false;
+  if (Array.isArray(patch.variants) || patch.variant_skus !== undefined) {
+    skusPatched = true;
+    if (groupsAfter.length) {
+      var updSkusR = buildVariantSkusForSave_(groupsAfter, patch.variant_skus, rec.variant_skus);
+      if (!updSkusR.ok) return { ok:false, error:updSkusR.error };
+      skusAfter = updSkusR.value;
     } else {
-      patch.price = derivedPrice;
+      skusAfter = null;
+    }
+  }
+
+  // Keep product.price authoritative for variant products without changing the
+  // RPC payload shape. With a 'set' group it is the cheapest combination; with
+  // only 'add' groups it is the base price the add-ons build on.
+  if (groupsAfter.length && (skusPatched || patch.price !== undefined)) {
+    if (hasVariantSetGroup_(groupsAfter)) {
+      var derivedPrice = deriveVariantProductPrice_(groupsAfter, rec.price, skusAfter);
+      if (derivedPrice === null) {
+        if (patch.variants !== undefined) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
+        // Do not let a price-only patch corrupt a legacy variant record that cannot
+        // be derived. Preserve its current root price until its variants are edited.
+        delete patch.price;
+      } else {
+        patch.price = derivedPrice;
+      }
+    } else {
+      var basePriceIn = patch.price !== undefined ? patch.price : rec.price;
+      var updBaseR = validateVariantBasePrice_(groupsAfter, basePriceIn);
+      if (!updBaseR.ok) return { ok:false, error:updBaseR.error };
+      patch.price = Number(basePriceIn);
     }
   }
   // --- END VALIDATION ---
@@ -1789,6 +1860,10 @@ function productUpdateRpc(token, id, patch){
     var varResult=processVariants_(patch.variants, rec.variants);
     rec.variants=varResult.variants;
     varResult.toDelete.forEach(function(fid){ deleteDriveFileSafe_(fid); });
+  }
+  if (skusPatched) {
+    rec.variant_skus = skusAfter;
+    if (skusAfter) rec.variants = stripVariantOptionStock_(rec.variants);
   }
   if (patch.extra_images !== undefined) {
     var extraResult=processExtraImages_(patch.extra_images, rec.extra_images);
@@ -1847,6 +1922,10 @@ function productUpdateRpc(token, id, patch){
     legacyNoEndDate ? 'TRUE' : 'FALSE',
     rec.sale_mode
   ]]);
+  if (skusPatched) {
+    sh.getRange(rowNo, PROD_COL_VARIANT_SKUS).setValue(
+      (rec.variant_skus && (rec.variants || []).length) ? JSON.stringify(rec.variant_skus) : '');
+  }
 
   rebuildSnap_();
   // คืน record ที่อัปเดตแล้วจาก snapshot ที่ rebuild เสร็จ
@@ -1920,7 +1999,8 @@ function processVariants_(newVariants, oldVariants){
   var toDelete=[];
   var variants=(newVariants||[]).map(function(g){
     var opts=(g.options||[]).map(function(opt){
-      var o={label:opt.label, price:Number(opt.price||0), weight_grams:Number(opt.weight_grams||0), stock:(opt.stock !== undefined ? Number(opt.stock) : -1)};
+      // Stock is not stored on options: SKU products keep it in variant_skus_json.
+      var o={label:opt.label, price:Number(opt.price||0), weight_grams:Number(opt.weight_grams||0)};
       if(g.type==='image'){
         if(opt.imageUpload && opt.imageUpload.base64){
           var fid=uploadValidatedImage_(opt.imageUpload.base64, opt.imageUpload.filename, opt.imageUpload.contentType, getFolderIdCached_(FOLDER_PRODUCT), true, { maxBytes:5*1024*1024, allowGif:false });
@@ -1934,7 +2014,9 @@ function processVariants_(newVariants, oldVariants){
       }
       return o;
     });
-    return {name:g.name, type:g.type, options:opts};
+    var group={name:g.name, type:g.type, options:opts};
+    if (g.price_mode === 'set' || g.price_mode === 'add') group.price_mode = g.price_mode;
+    return group;
   });
   return {variants:variants, toDelete:toDelete};
 }
@@ -1992,9 +2074,48 @@ function getStockSummaryRpc(token) {
           name: g.name,
           options: (g.options||[]).map(function(o) { return { label: o.label, stock: (o.stock !== undefined ? o.stock : -1) }; })
         };
-      })
+      }),
+      variant_skus_source: p.variant_skus_source || '',
+      skus: buildStockSummarySkus_(p)
     };
   })};
+}
+
+// One row per combination for the stock editor. Legacy products (no SKUs yet)
+// get rows derived from their option stock; saving them migrates to SKUs.
+function buildStockSummarySkus_(product) {
+  var groups = (product && product.variants) || [];
+  if (!groups.length) return [];
+  var legacy = !product.variant_skus;
+  var derived = legacy ? deriveLegacyVariantSkus_(product) : null;
+  var skus = legacy ? derived.skus : product.variant_skus;
+  return enumerateVariantSelections_(groups).map(function(sel){
+    var key = buildVariantKey_(sel);
+    var e = skus[key];
+    return {
+      key: key,
+      label: groups.map(function(g){ return sel[String(g.name || '')]; }).join(' / '),
+      stock: e ? _variantStockNumber_(e.stock, 0) : 0,
+      needs_review: !!(legacy && derived.needs_review)
+    };
+  });
+}
+
+// New SKU map after applying { variant_key: stockInput } to a product (unknown keys
+// ignored). Legacy products start from their derived per-combination stock.
+// Inputs must already be validated with _normStockValue_.
+function applySkuStockUpdates_(product, skuStocks) {
+  var base = product.variant_skus || deriveLegacyVariantSkus_(product).skus;
+  var out = {};
+  enumerateVariantSelections_(product.variants || []).forEach(function(sel){
+    var key = buildVariantKey_(sel);
+    var entry = Object.assign({ stock: 0 }, base[key] || {});
+    if (skuStocks && Object.prototype.hasOwnProperty.call(skuStocks, key)) {
+      entry.stock = _normStockValue_(skuStocks[key]);
+    }
+    out[key] = entry;
+  });
+  return out;
 }
 
 // Normalize a stock input: ''/null = unlimited (-1); otherwise a whole number ≥ -1.
@@ -2021,6 +2142,13 @@ function updateStockRpc(token, updates) {
           return { ok:false, error:'จำนวนสต็อกตัวเลือกไม่ถูกต้อง (ต้องเป็นจำนวนเต็ม ≥ 0 หรือเว้นว่าง)' };
       }
     }
+    if (uu.skuStocks !== undefined) {
+      if (!_isPlainObject_(uu.skuStocks)) return { ok:false, error:'skuStocks ต้องเป็น object' };
+      for (var sk in uu.skuStocks) {
+        if (uu.skuStocks.hasOwnProperty(sk) && _normStockValue_(uu.skuStocks[sk]) === null)
+          return { ok:false, error:'จำนวนสต็อกของบางแบบไม่ถูกต้อง จำนวนสต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
+      }
+    }
   }
   // Same lock as submitOrderRpc's commit phase — without it an admin stock save
   // racing an order commit is last-write-wins (oversell / phantom restock).
@@ -2035,14 +2163,37 @@ function updateStockRpc(token, updates) {
     var rowIdx = allIds.indexOf(String(u.productId));
     if (rowIdx < 0) return;
     var rowNo = rowIdx + 2;
-    var row = sh.getRange(rowNo,1,1,15).getValues()[0];
+    var row = sh.getRange(rowNo,1,1,PROD_COL_VARIANT_SKUS).getValues()[0];
     // Update product-level stock
     if (u.stock !== undefined) {
       sh.getRange(rowNo, 15).setValue(_normStockValue_(u.stock));
     }
+    var variants = (function(){ try{ return JSON.parse(String(row[10]||'[]')); }catch(_){ return []; } })();
+    var rowSkus = _parseVariantSkusCell_(row[PROD_COL_VARIANT_SKUS - 1]);
+    // Per-combination stock (current stock editor). A legacy product is migrated
+    // here: every combination is written, starting from its derived legacy stock.
+    if (u.skuStocks && variants.length) {
+      var nextSkus = applySkuStockUpdates_(
+        { stock: Number(row[14]), variants: variants, variant_skus: rowSkus }, u.skuStocks);
+      sh.getRange(rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(nextSkus));
+      if (!rowSkus) sh.getRange(rowNo, 11).setValue(JSON.stringify(stripVariantOptionStock_(variants)));
+      return;
+    }
+    // Legacy label-keyed option stock: only unambiguous for single-group SKU products.
+    if (u.variantStocks && typeof u.variantStocks === 'object' && rowSkus) {
+      if (variants.length === 1) {
+        var bySku = {};
+        Object.keys(u.variantStocks).forEach(function(label){
+          var sel = {}; sel[String(variants[0].name || '')] = label;
+          bySku[buildVariantKey_(sel)] = u.variantStocks[label];
+        });
+        sh.getRange(rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(applySkuStockUpdates_(
+          { variants: variants, variant_skus: rowSkus }, bySku)));
+      }
+      return;
+    }
     // Update variant option stocks
     if (u.variantStocks && typeof u.variantStocks === 'object') {
-      var variants = (function(){ try{ return JSON.parse(String(row[10]||'[]')); }catch(_){ return []; } })();
       var changed = false;
       variants.forEach(function(g) {
         (g.options||[]).forEach(function(o) {
@@ -2819,56 +2970,257 @@ function normalizeEnum_(value, allowed, fieldName) {
   return { ok:true, value: s };
 }
 
-/* ---------- Variant validation and derived pricing ---------- */
-function deriveVariantProductPrice_(variants, basePrice) {
-  if (!Array.isArray(variants) || !variants.length) return null;
-  var rootPrice = Number(basePrice || 0);
-  var effectiveMin = isFinite(rootPrice) ? rootPrice : 0;
+/* ---------- Variant pricing / SKU core ----------
+ * Pure functions (no GAS services) shared by checkout, previews, snapshot,
+ * stock commit/restore and admin validation. The storefront (index.html,
+ * edit-store.html) and admin pages (product.html, promotion.html) carry JS
+ * mirrors of computeVariantUnitPrice_/resolveVariantSku_; QA/unit asserts parity.
+ *
+ * Group pricing (`price_mode`):
+ *   'set' — option.price is the full unit price (legacy groups have no
+ *           price_mode and behave as 'set'; the LAST selected set group wins,
+ *           which preserves pre-price_mode pricing exactly).
+ *   'add' — option.price is added on top of the base (may be 0).
+ *   unit price = sku.price override (if > 0)
+ *              || (last selected 'set' option price, else product.price) + Σ 'add' option prices
+ *
+ * Stock / weight per combination (`variant_skus`, keyed by buildVariantKey_):
+ *   products saved with variant_skus → stock/weight come from the combination's SKU
+ *   (a combination missing from the map has stock 0 — fail closed);
+ *   legacy products without variant_skus → last selected option carrying `stock`
+ *   (pre-SKU behavior), else product.stock.
+ */
+var MAX_VARIANT_COMBOS = 300;
+var PROD_COL_VARIANT_SKUS = 21; // 1-based sheet column of variant_skus_json
 
-  // Pricing throughout checkout/promotions is last-group-wins. An absolute
-  // option price replaces the prior group price; legacy delta prices are based
-  // on the product root price. Tracking the minimum per group yields the minimum
-  // purchasable combination without building a potentially huge cartesian set.
-  for (var gi=0; gi<variants.length; gi++) {
-    var options = variants[gi] && Array.isArray(variants[gi].options) ? variants[gi].options : [];
-    if (!options.length) return null;
-    var groupMin = Infinity;
-    for (var oi=0; oi<options.length; oi++) {
-      var opt = options[oi] || {};
-      var price;
-      if (opt.price !== undefined && opt.price !== null && String(opt.price).trim() !== '') {
-        price = Number(opt.price);
-      } else if (opt.delta !== undefined && opt.delta !== null && String(opt.delta).trim() !== '') {
-        price = rootPrice + Number(opt.delta);
-      } else {
-        price = effectiveMin;
-      }
-      if (!isFinite(price) || price <= 0) return null;
-      if (price < groupMin) groupMin = price;
-    }
-    effectiveMin = groupMin;
+function variantGroupPriceMode_(group) {
+  return group && group.price_mode === 'add' ? 'add' : 'set';
+}
+
+function _variantHasValue_(v) {
+  return v !== undefined && v !== null && String(v).trim() !== '';
+}
+
+function _variantFindOption_(group, label) {
+  var options = group && Array.isArray(group.options) ? group.options : [];
+  for (var i = 0; i < options.length; i++) {
+    if (options[i] && options[i].label === label) return { option: options[i], index: i };
   }
-  return isFinite(effectiveMin) && effectiveMin > 0 ? effectiveMin : null;
+  return null;
+}
+
+function _variantSkuMap_(product) {
+  var skus = product && product.variant_skus;
+  if (!skus || typeof skus !== 'object' || Array.isArray(skus)) return null;
+  return Object.keys(skus).length ? skus : null;
+}
+
+function _variantStockNumber_(v, fallback) {
+  if (v === undefined || v === null || v === '') return fallback;
+  var n = Number(v);
+  return isFinite(n) ? n : fallback;
+}
+
+// Every full selection (cartesian product of group options) in group order.
+function enumerateVariantSelections_(groups) {
+  var list = Array.isArray(groups) ? groups : [];
+  if (!list.length) return [];
+  var combos = [{}];
+  for (var gi = 0; gi < list.length; gi++) {
+    var g = list[gi] || {};
+    var name = String(g.name || '');
+    var options = Array.isArray(g.options) ? g.options : [];
+    var next = [];
+    for (var c = 0; c < combos.length; c++) {
+      for (var oi = 0; oi < options.length; oi++) {
+        var copy = {};
+        for (var k in combos[c]) if (Object.prototype.hasOwnProperty.call(combos[c], k)) copy[k] = combos[c][k];
+        copy[name] = String((options[oi] || {}).label || '');
+        next.push(copy);
+      }
+    }
+    combos = next;
+  }
+  return combos;
+}
+
+function countVariantCombos_(groups) {
+  var list = Array.isArray(groups) ? groups : [];
+  if (!list.length) return 0;
+  var n = 1;
+  for (var i = 0; i < list.length; i++) {
+    n *= (list[i] && Array.isArray(list[i].options)) ? list[i].options.length : 0;
+  }
+  return n;
+}
+
+function computeVariantUnitPrice_(product, selected) {
+  var p = product || {};
+  var groups = Array.isArray(p.variants) ? p.variants : [];
+  var sel = selected || {};
+  var root = Number(p.price || 0);
+  if (!isFinite(root)) root = 0;
+  var base = root;
+  var addSum = 0;
+  var canon = {};
+  var complete = groups.length > 0;
+  for (var gi = 0; gi < groups.length; gi++) {
+    var g = groups[gi] || {};
+    var name = String(g.name || '');
+    var chosen = sel[name];
+    var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption_(g, chosen);
+    if (!found) { complete = false; continue; }
+    var opt = found.option;
+    canon[name] = opt.label;
+    if (variantGroupPriceMode_(g) === 'add') {
+      var add = Number(opt.price);
+      if (isFinite(add)) addSum += add;
+    } else if (_variantHasValue_(opt.price)) {
+      base = Number(opt.price);
+    } else if (_variantHasValue_(opt.delta)) {
+      base = root + Number(opt.delta);
+    }
+  }
+  var skus = _variantSkuMap_(p);
+  if (skus && complete) {
+    var sku = skus[buildVariantKey_(canon)];
+    if (sku && _variantHasValue_(sku.price) && Number(sku.price) > 0) return Number(sku.price);
+  }
+  return base + addSum;
+}
+
+// Which stock/weight a selection draws from. A partial selection (storefront
+// display only) aggregates every SKU consistent with it.
+function resolveVariantSku_(product, selected) {
+  var p = product || {};
+  var groups = Array.isArray(p.variants) ? p.variants : [];
+  var sel = selected || {};
+  var prodStock = _variantStockNumber_(p.stock, -1);
+  var prodWeight = Number(p.weight_grams || 0) || 0;
+  if (!groups.length) {
+    return { variant_key:'', complete:true, stock:prodStock, stock_source:'product', gIdx:-1, oIdx:-1, weight_grams:prodWeight };
+  }
+  var canon = {};
+  var complete = true;
+  var legacyStock = prodStock, legacyG = -1, legacyO = -1;
+  var optWeight = null;
+  for (var gi = 0; gi < groups.length; gi++) {
+    var g = groups[gi] || {};
+    var name = String(g.name || '');
+    var chosen = sel[name];
+    var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption_(g, chosen);
+    if (!found) { complete = false; continue; }
+    var opt = found.option;
+    canon[name] = opt.label;
+    if (opt.stock !== undefined && opt.stock !== null && opt.stock !== '') {
+      legacyStock = _variantStockNumber_(opt.stock, -1);
+      legacyG = gi; legacyO = found.index;
+    }
+    if (Number(opt.weight_grams) > 0) optWeight = Number(opt.weight_grams);
+  }
+  var fallbackWeight = optWeight !== null ? optWeight : prodWeight;
+  var key = complete ? buildVariantKey_(canon) : '';
+  var skus = _variantSkuMap_(p);
+  if (skus) {
+    if (complete) {
+      var sku = Object.prototype.hasOwnProperty.call(skus, key) ? skus[key] : null;
+      return {
+        variant_key:key, complete:true,
+        stock: sku ? _variantStockNumber_(sku.stock, 0) : 0,
+        stock_source:'sku', gIdx:-1, oIdx:-1,
+        weight_grams: (sku && Number(sku.weight_grams) > 0) ? Number(sku.weight_grams) : fallbackWeight
+      };
+    }
+    var all = enumerateVariantSelections_(groups);
+    var total = 0, unlimited = false;
+    for (var ai = 0; ai < all.length; ai++) {
+      var match = true;
+      for (var cn in canon) {
+        if (Object.prototype.hasOwnProperty.call(canon, cn) && all[ai][cn] !== canon[cn]) { match = false; break; }
+      }
+      if (!match) continue;
+      var e = skus[buildVariantKey_(all[ai])];
+      var s = e ? _variantStockNumber_(e.stock, 0) : 0;
+      if (s === -1) unlimited = true; else total += Math.max(0, s);
+    }
+    return { variant_key:'', complete:false, stock: unlimited ? -1 : total, stock_source:'sku', gIdx:-1, oIdx:-1, weight_grams:fallbackWeight };
+  }
+  return {
+    variant_key:key, complete:complete, stock:legacyStock,
+    stock_source: legacyG >= 0 ? 'legacy_option' : 'product',
+    gIdx:legacyG, oIdx:legacyO, weight_grams:fallbackWeight
+  };
+}
+
+// Lowest purchasable unit price over every combination (null if any is ≤ 0).
+function deriveVariantProductPrice_(variants, basePrice, skus) {
+  if (!Array.isArray(variants) || !variants.length) return null;
+  for (var gi = 0; gi < variants.length; gi++) {
+    if (!variants[gi] || !Array.isArray(variants[gi].options) || !variants[gi].options.length) return null;
+  }
+  var product = { price: basePrice, variants: variants, variant_skus: skus || null };
+  var sels = enumerateVariantSelections_(variants);
+  var min = Infinity;
+  for (var i = 0; i < sels.length; i++) {
+    var price = computeVariantUnitPrice_(product, sels[i]);
+    if (!isFinite(price) || price <= 0) return null;
+    if (price < min) min = price;
+  }
+  return isFinite(min) && min > 0 ? min : null;
+}
+
+function hasVariantSetGroup_(groups) {
+  var list = Array.isArray(groups) ? groups : [];
+  for (var i = 0; i < list.length; i++) {
+    if (variantGroupPriceMode_(list[i]) === 'set') return true;
+  }
+  return false;
+}
+
+// Products whose groups are all 'add' price from product.price, so it must be > 0.
+function validateVariantBasePrice_(groups, basePrice) {
+  if (!Array.isArray(groups) || !groups.length || hasVariantSetGroup_(groups)) return { ok:true };
+  var n = Number(basePrice);
+  if (!_variantHasValue_(basePrice) || !isFinite(n) || n <= 0) {
+    return { ok:false, error:'สินค้านี้ไม่มีกลุ่มแบบ "ตั้งราคา" ระบบจึงใช้ราคาหลักของสินค้าเป็นราคาเริ่มต้น กรุณาใส่ราคาหลักให้มากกว่า 0' };
+  }
+  return { ok:true };
 }
 
 function sanitizeVariantGroups_(groups) {
   if (!Array.isArray(groups)) return { ok:false, error:'variants ต้องเป็น array' };
+  // A payload that never mentions price_mode (pre-price_mode clients/tests) keeps
+  // legacy last-group-wins pricing. Once any group declares a mode, every group is
+  // explicit and at most one may set the price.
+  var explicitModes = groups.some(function(g){ return g && typeof g === 'object' && _variantHasValue_(g.price_mode); });
   var cleanGroups = [];
   var seenGroupNames = {};
+  var setGroups = [];
   for (var i=0; i<groups.length; i++) {
-    var groupR = sanitizeVariantGroup_(groups[i]);
+    var groupR = sanitizeVariantGroup_(groups[i], explicitModes);
     if (!groupR.ok) return groupR;
     var groupKey = '$' + String(groupR.value.name).toLowerCase();
     if (Object.prototype.hasOwnProperty.call(seenGroupNames, groupKey)) {
       return { ok:false, error:'ชื่อกลุ่ม variant "' + groupR.value.name + '" ซ้ำกัน' };
     }
     seenGroupNames[groupKey] = true;
+    if (explicitModes && groupR.value.price_mode === 'set') setGroups.push(groupR.value.name);
     cleanGroups.push(groupR.value);
+  }
+  if (setGroups.length > 1) {
+    return { ok:false, code:'TOO_MANY_SET_GROUPS',
+      error:'สินค้าหนึ่งชิ้นมีกลุ่มแบบ "ตั้งราคา" ได้เพียง 1 กลุ่ม แต่ตอนนี้มี ' + setGroups.length + ' กลุ่ม (' + setGroups.join(', ')
+        + ') กรุณาเลือกกลุ่มหลักไว้ 1 กลุ่ม แล้วเปลี่ยนกลุ่มอื่นเป็น "บวกเพิ่ม" หรือใส่ราคาพิเศษให้แต่ละแบบในตารางสต็อก' };
+  }
+  var combos = countVariantCombos_(cleanGroups);
+  if (combos > MAX_VARIANT_COMBOS) {
+    return { ok:false, code:'TOO_MANY_VARIANT_COMBOS',
+      error:'สินค้านี้มีตัวเลือกรวมกันทั้งหมด ' + combos + ' แบบ ซึ่งเกินจำนวนที่รองรับ (สูงสุด ' + MAX_VARIANT_COMBOS + ' แบบ) กรุณาลดจำนวนตัวเลือกลงก่อนบันทึก' };
   }
   return { ok:true, value:cleanGroups };
 }
 
-function sanitizeVariantGroup_(g) {
+function sanitizeVariantGroup_(g, explicitModes) {
   if (!g || typeof g !== 'object') return { ok:false, error: 'variant group ไม่ถูกต้อง' };
 
   var nameR = normalizePlainText_(g.name, { maxLen:VLEN.SHORT, fieldName:'variant.name' });
@@ -2876,6 +3228,13 @@ function sanitizeVariantGroup_(g) {
 
   var typeR = normalizeEnum_(g.type || 'text', ['color','image','text'], 'variant.type');
   if (!typeR.ok) return typeR;
+
+  var mode = 'set';
+  if (explicitModes) {
+    var modeR = normalizeEnum_(_variantHasValue_(g.price_mode) ? g.price_mode : 'set', ['set','add'], 'variant.price_mode');
+    if (!modeR.ok) return modeR;
+    mode = modeR.value;
+  }
 
   if (!Array.isArray(g.options) || g.options.length === 0) {
     return { ok:false, error: 'variant "' + nameR.value + '": ต้องมี options อย่างน้อย 1 รายการ' };
@@ -2896,23 +3255,35 @@ function sanitizeVariantGroup_(g) {
       return { ok:false, error:'variant "' + nameR.value + '": ชื่อตัวเลือก "' + labelR.value + '" ซ้ำกัน' };
     }
     seenOptionLabels[optionKey] = true;
-    if (opt.price === undefined || opt.price === null || String(opt.price).trim() === '') {
+    if (!_variantHasValue_(opt.price)) {
       return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': กรุณาระบุราคา' };
     }
     var optionPrice = Number(opt.price);
-    if (!isFinite(optionPrice) || optionPrice <= 0) {
+    if (mode === 'add') {
+      if (!isFinite(optionPrice) || optionPrice < 0) {
+        return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': ราคาบวกเพิ่มต้องเป็น 0 ขึ้นไป (ใส่ 0 ได้ถ้าตัวเลือกนี้ไม่ต้องบวกเพิ่ม)' };
+      }
+    } else if (!isFinite(optionPrice) || optionPrice <= 0) {
       return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': ราคาต้องมากกว่า 0' };
     }
-    var optionStock = opt.stock !== undefined ? _normStockValue_(opt.stock) : -1;
-    if (optionStock === null) {
-      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': สต็อกต้องเป็นจำนวนเต็ม ≥ 0 หรือเว้นว่าง' };
+    var optionWeight = _variantHasValue_(opt.weight_grams) ? Number(opt.weight_grams) : 0;
+    if (!isFinite(optionWeight) || optionWeight < 0) {
+      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': น้ำหนักต้องเป็น 0 กรัมขึ้นไป' };
     }
     var cleanOpt = {
       label:        labelR.value,
       price:        optionPrice,
-      weight_grams: Number(opt.weight_grams || 0),
-      stock:        optionStock
+      weight_grams: optionWeight
     };
+    // Option-level stock is accepted only from legacy clients that do not send
+    // variant_skus; productCreate/Update converts it into SKUs before persisting.
+    if (opt.stock !== undefined) {
+      var optionStock = _normStockValue_(opt.stock);
+      if (optionStock === null) {
+        return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': สต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
+      }
+      cleanOpt.stock = optionStock;
+    }
     // Image fields validated downstream by uploadValidatedImage_ — pass through
     if (opt.image_file_id)     cleanOpt.image_file_id     = opt.image_file_id;
     if (opt.image)             cleanOpt.image             = opt.image;
@@ -2921,7 +3292,167 @@ function sanitizeVariantGroup_(g) {
     cleanOptions.push(cleanOpt);
   }
 
-  return { ok:true, value: { name:nameR.value, type:typeR.value, options:cleanOptions } };
+  var clean = { name:nameR.value, type:typeR.value, options:cleanOptions };
+  if (explicitModes) clean.price_mode = mode;
+  return { ok:true, value: clean };
+}
+
+// Validate an admin SKU map against the (already sanitized) groups. Unknown keys
+// are dropped; combinations not sent get stock 0 so nothing is sellable by accident.
+function sanitizeVariantSkus_(rawSkus, groups) {
+  if (rawSkus === undefined || rawSkus === null) rawSkus = {};
+  if (!_isPlainObject_(rawSkus)) return { ok:false, error:'variant_skus ต้องเป็น object' };
+  var sels = enumerateVariantSelections_(groups);
+  var out = {};
+  for (var i = 0; i < sels.length; i++) {
+    var key = buildVariantKey_(sels[i]);
+    var raw = Object.prototype.hasOwnProperty.call(rawSkus, key) ? rawSkus[key] : null;
+    var skuName = 'แบบ "' + _skuKeyLabel_(sels[i], groups) + '"';
+    if (raw !== null && !_isPlainObject_(raw)) return { ok:false, error:'ข้อมูลของ' + skuName + ' ไม่ถูกต้อง กรุณาตรวจสอบตารางสต็อกอีกครั้ง' };
+    var stock = (raw && raw.stock !== undefined) ? _normStockValue_(raw.stock) : 0;
+    if (stock === null) return { ok:false, error:'สต็อกของ' + skuName + ' ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
+    var entry = { stock: stock };
+    if (raw && _variantHasValue_(raw.weight_grams)) {
+      var w = Number(raw.weight_grams);
+      if (!isFinite(w) || w < 0) return { ok:false, error:'น้ำหนักของ' + skuName + ' ต้องเป็น 0 กรัมขึ้นไป' };
+      if (w > 0) entry.weight_grams = w;
+    }
+    if (raw && _variantHasValue_(raw.price)) {
+      var pr = Number(raw.price);
+      if (!isFinite(pr) || pr <= 0) return { ok:false, error:'ราคาพิเศษของ' + skuName + ' ต้องมากกว่า 0 หรือเว้นว่างไว้เพื่อใช้ราคาตามสูตร' };
+      entry.price = pr;
+    }
+    out[key] = entry;
+  }
+  return { ok:true, value: out };
+}
+
+// Human-readable name of one combination for messages, e.g. "S / Brown" (group order).
+function _skuKeyLabel_(sel, groups) {
+  return (groups || []).map(function(g){ return sel[String((g || {}).name || '')]; }).join(' / ');
+}
+
+// SKU map equivalent to a product's pre-SKU option stock/weight. With 2+ groups
+// the last group's option stock is shared by many combinations, so each copy
+// must be reviewed by the admin (needs_review).
+function deriveLegacyVariantSkus_(product) {
+  var p = product || {};
+  var groups = Array.isArray(p.variants) ? p.variants : [];
+  var legacy = {};
+  for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) legacy[k] = p[k];
+  legacy.variant_skus = null;
+  var sels = enumerateVariantSelections_(groups);
+  var skus = {};
+  for (var i = 0; i < sels.length; i++) {
+    var r = resolveVariantSku_(legacy, sels[i]);
+    var entry = { stock: r.stock };
+    if (r.weight_grams > 0) entry.weight_grams = r.weight_grams;
+    skus[r.variant_key] = entry;
+  }
+  return { skus: skus, needs_review: groups.length > 1 };
+}
+
+// SKU map to persist when a product's variants are saved.
+//   rawSkus given (admin UI)                → validated as-is
+//   legacy client sending option-level stock → converted to per-combination stock
+//   neither, but the product already had SKUs → carried over by key (new combos = 0)
+//   neither and no prior SKUs               → unlimited (the old option default)
+function buildVariantSkusForSave_(groups, rawSkus, existingSkus) {
+  if (rawSkus !== undefined && rawSkus !== null) return sanitizeVariantSkus_(rawSkus, groups);
+  var hasOptionStock = (groups || []).some(function(g){
+    return (g.options || []).some(function(o){ return o && o.stock !== undefined; });
+  });
+  if (!hasOptionStock && existingSkus) return sanitizeVariantSkus_(existingSkus, groups);
+  var product = { stock: -1, variants: groups, variant_skus: null };
+  var out = {};
+  enumerateVariantSelections_(groups).forEach(function(sel){
+    var r = resolveVariantSku_(product, sel);
+    out[r.variant_key] = { stock: r.stock };
+  });
+  return { ok:true, value: out };
+}
+
+// Strip option-level stock once a product is SKU-managed.
+function stripVariantOptionStock_(groups) {
+  return (Array.isArray(groups) ? groups : []).map(function(g){
+    var copy = {};
+    for (var k in g) if (Object.prototype.hasOwnProperty.call(g, k)) copy[k] = g[k];
+    copy.options = (g.options || []).map(function(o){
+      var oc = {};
+      for (var ok in o) if (Object.prototype.hasOwnProperty.call(o, ok) && ok !== 'stock') oc[ok] = o[ok];
+      return oc;
+    });
+    return copy;
+  });
+}
+
+// Stock cell a product line draws from. pinfo = { prodStock, variants, skus }.
+function _resolveStockTarget_(pinfo, selectedVariants) {
+  var r = resolveVariantSku_({
+    stock: pinfo.prodStock, variants: pinfo.variants, variant_skus: pinfo.skus
+  }, selectedVariants);
+  var type = r.stock_source === 'sku' ? 'sku' : (r.stock_source === 'legacy_option' ? 'variant' : 'product');
+  return { type: type, key: r.variant_key, gIdx: r.gIdx, oIdx: r.oIdx, effStock: r.stock };
+}
+
+function _stockTargetId_(productId, target) {
+  var pid = String(productId);
+  if (target.type === 'sku') return pid + '::sku:' + target.key;
+  if (target.type === 'variant') return pid + '::opt:' + target.gIdx + '.' + target.oIdx;
+  return pid + '::product';
+}
+
+// Current stock value of a resolved target in pinfo (in memory).
+function _getStockTargetValue_(pinfo, target) {
+  if (target.type === 'sku') {
+    var e = pinfo.skus && Object.prototype.hasOwnProperty.call(pinfo.skus, target.key) ? pinfo.skus[target.key] : null;
+    return e ? _variantStockNumber_(e.stock, 0) : 0;
+  }
+  if (target.type === 'variant') {
+    return _variantStockNumber_(pinfo.variants[target.gIdx].options[target.oIdx].stock, -1);
+  }
+  return pinfo.prodStock;
+}
+
+// Write a new stock value into pinfo for a resolved target (in memory).
+function _setStockTargetValue_(pinfo, target, value) {
+  if (target.type === 'sku') {
+    if (!pinfo.skus) pinfo.skus = {};
+    var cur = pinfo.skus[target.key];
+    pinfo.skus[target.key] = Object.assign({}, cur || {}, { stock: value });
+  } else if (target.type === 'variant') {
+    pinfo.variants[target.gIdx].options[target.oIdx].stock = value;
+  } else {
+    pinfo.prodStock = value;
+  }
+}
+
+function _parseVariantSkusCell_(cell) {
+  var s = String(cell == null ? '' : cell).trim();
+  if (!s) return null;
+  try {
+    var v = JSON.parse(s);
+    return (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length) ? v : null;
+  } catch(_) { return null; }
+}
+
+// Display-only option.stock for SKU products: sum over combinations containing
+// the option (-1 if any is unlimited). Keeps older readers/admin lists sensible.
+function annotateOptionStockFromSkus_(groups, skus) {
+  var sels = enumerateVariantSelections_(groups);
+  return (groups || []).map(function(g){
+    var name = String(g.name || '');
+    return Object.assign({}, g, { options: (g.options || []).map(function(o){
+      var total = 0, unlimited = false;
+      for (var i = 0; i < sels.length; i++) {
+        if (sels[i][name] !== o.label) continue;
+        var e = skus[buildVariantKey_(sels[i])];
+        var s = e ? _variantStockNumber_(e.stock, 0) : 0;
+        if (s === -1) unlimited = true; else total += Math.max(0, s);
+      }
+      return Object.assign({}, o, { stock: unlimited ? -1 : total });
+    }) });
+  });
 }
 
 /* ---------- sanitizeShippingCompany_(c) ----------
@@ -4378,24 +4909,7 @@ function validatePromotionPayload_(payload, isUpdate) {
 function enumerateVariantKeys_(product) {
   var groups = (product && product.variants) || [];
   if (!groups.length) return [''];
-  // Cartesian product of (groupName -> [optionLabel, ...])
-  var combos = [{}];
-  for (var i = 0; i < groups.length; i++) {
-    var g = groups[i];
-    var name = String(g.name || '');
-    var opts = (g.options || []).map(function(o){ return String(o.label || ''); });
-    var next = [];
-    for (var c = 0; c < combos.length; c++) {
-      for (var o = 0; o < opts.length; o++) {
-        var copy = {};
-        for (var k in combos[c]) if (combos[c].hasOwnProperty(k)) copy[k] = combos[c][k];
-        copy[name] = opts[o];
-        next.push(copy);
-      }
-    }
-    combos = next;
-  }
-  return combos.map(function(sel){ return buildVariantKey_(sel); });
+  return enumerateVariantSelections_(groups).map(function(sel){ return buildVariantKey_(sel); });
 }
 
 // Returns true if interval [a1,a2] overlaps [b1,b2]
@@ -4550,31 +5064,9 @@ function enumerateVariantCombos_(product) {
   var groups = (product && product.variants) || [];
   var basePrice = Number(product.price || 0);
   if (!groups.length) return [{ sel: {}, basePrice: basePrice }];
-  var combos = [{ sel: {}, optsChosen: [] }];
-  for (var i = 0; i < groups.length; i++) {
-    var g = groups[i];
-    var name = String(g.name || '');
-    var opts = g.options || [];
-    var next = [];
-    for (var c = 0; c < combos.length; c++) {
-      for (var o = 0; o < opts.length; o++) {
-        var sel = {};
-        for (var k in combos[c].sel) if (combos[c].sel.hasOwnProperty(k)) sel[k] = combos[c].sel[k];
-        sel[name] = String(opts[o].label || '');
-        next.push({ sel: sel, optsChosen: combos[c].optsChosen.concat([opts[o]]) });
-      }
-    }
-    combos = next;
-  }
-  return combos.map(function(c){
-    // Variant base price = price of the matched options (last-wins, mirroring submitOrderRpc)
-    var bp = basePrice;
-    for (var i = 0; i < c.optsChosen.length; i++) {
-      var op = c.optsChosen[i];
-      if (op.price !== undefined) bp = Number(op.price);
-      else if (op.delta !== undefined) bp = basePrice + Number(op.delta || 0);
-    }
-    return { sel: c.sel, basePrice: bp };
+  // Per-combination unit price before promotions — same resolver as checkout.
+  return enumerateVariantSelections_(groups).map(function(sel){
+    return { sel: sel, basePrice: computeVariantUnitPrice_(product, sel) };
   });
 }
 
@@ -5121,9 +5613,6 @@ function resolveServerVariantSelection_(product, rawSelection) {
     }
   }
 
-  var basePrice = Number((product || {}).price || 0);
-  var variantPrice = null;
-  var variantWeight = null;
   var variantImgFileId = '';
   var variantImgUrl = '';
   var selected = {};
@@ -5145,16 +5634,14 @@ function resolveServerVariantSelection_(product, rawSelection) {
 
     selected[name] = option.label;
     infoParts.push(name + ': ' + option.label);
-    // Preserve the established checkout semantics for valid multi-group products.
-    if (option.price !== undefined) variantPrice = Number(option.price);
-    else if (option.delta !== undefined) variantPrice = basePrice + Number(option.delta || 0);
-    if (Number(option.weight_grams) > 0) variantWeight = Number(option.weight_grams);
     if (!variantImgFileId && option.image_file_id) variantImgFileId = option.image_file_id;
     if (!variantImgUrl && option.image) variantImgUrl = option.image;
   }
 
-  var rawUnitPrice = variantPrice !== null ? variantPrice : basePrice;
-  var itemWeight = variantWeight !== null ? variantWeight : Number((product || {}).weight_grams || 0);
+  // Price (set/add groups + SKU override) and weight (SKU → option → product)
+  // come from the shared resolvers so checkout, previews and snapshot agree.
+  var rawUnitPrice = computeVariantUnitPrice_(product, selected);
+  var itemWeight = resolveVariantSku_(product, selected).weight_grams;
   var itemImgFileId = variantImgFileId || (product || {}).image_drive_file_id || '';
   var itemImgUrl = variantImgFileId
     ? (variantImgUrl || (product || {}).image_url || '')
@@ -5198,9 +5685,13 @@ function normalizeOrderCart_(rawItems, productMap) {
     if (!product) return { ok:false, error:'PRODUCT_NOT_FOUND', item_index:i, product_id:productId };
     var variantR = resolveServerVariantSelection_(product, raw.selected_variants);
     if (!variantR.ok) {
+      // Usually a stale cart (groups/options changed after add-to-cart): return the
+      // exact line identity so the storefront can offer to remove it.
       return {
         ok:false, error:variantR.error, item_index:i, product_id:productId,
-        variant_group:variantR.variant_group || ''
+        variant_group:variantR.variant_group || '',
+        title:String(product.title || productId),
+        selected_variants:_isPlainObject_(raw.selected_variants) ? raw.selected_variants : {}
       };
     }
 
@@ -5303,6 +5794,9 @@ function submitOrderRpc(payload) {
   // Never persisted to the order — used only for the activity log event.
   var __logCtx = sanitizeClientLogContext_(payload && payload.client_log_context);
   var __finishTimings = function(result) {
+    // Expose req_id on failures so the storefront can show it as a reference
+    // that matches the '[OREQ-…]' lines in Logger.
+    try { if (result && typeof result === 'object' && !result.ok) result.req_id = __reqId; } catch(_) {}
     try {
       __t('return');
       Logger.log('[' + __reqId + '] submitOrderRpc timings (total ' + (Date.now() - __t0) + 'ms): ' + JSON.stringify(__timings));
@@ -5844,12 +6338,12 @@ function submitOrderRpc(payload) {
       var prodSh = sheetProd_();
       var prodLastRow = prodSh.getLastRow();
       var prodSheetData = prodLastRow >= 2
-        ? prodSh.getRange(2, 1, prodLastRow - 1, 15).getValues()
+        ? prodSh.getRange(2, 1, prodLastRow - 1, PROD_COL_VARIANT_SKUS).getValues()
         : [];
       var prodIdToIdx = {};
       for (var pi = 0; pi < prodSheetData.length; pi++) prodIdToIdx[String(prodSheetData[pi][0])] = pi;
 
-      // Map: pid → { rowNo, prodStock, variants(parsed), origVariantsJson, origProdStockCell }
+      // Map: pid → { rowNo, prodStock, variants(parsed), skus, origVariantsJson, origProdStockCell, origSkusCell }
       var neededProdIds = {};
       drafts.forEach(function(d){ d.items.forEach(function(it){ neededProdIds[String(it.product_id)] = true; }); });
       var prodStockMap = {};
@@ -5863,8 +6357,10 @@ function submitOrderRpc(payload) {
           rowNo: idx + 2,
           prodStock: (function(){ var x=Number(row[14]); return isNaN(x)?-1:x; })(),
           variants: parsedVars,
+          skus: _parseVariantSkusCell_(row[PROD_COL_VARIANT_SKUS - 1]),
           origVariantsJson: String(row[10] || '[]'),
           origProdStockCell: row[14],
+          origSkusCell: String(row[PROD_COL_VARIANT_SKUS - 1] || ''),
           touched: false
         };
       });
@@ -5876,51 +6372,41 @@ function submitOrderRpc(payload) {
       // Otherwise two lines that are each individually within stock (e.g. qty 3 + qty 3
       // against stock 3) would both pass this check independently even though their combined
       // demand oversells the product.
-      var pendingDeducts = []; // {pid, type, gIdx, oIdx, qty}
-      var requestedSoFar = {}; // stockKey -> cumulative qty requested so far in this submit
+      var pendingDeducts = []; // {pid, target, qty}
+      var requestedSoFar = {}; // stock target id -> cumulative qty requested so far in this submit
       for (var d1 = 0; d1 < drafts.length; d1++) {
-          var dr = drafts[d1];
-          for (var i1 = 0; i1 < dr.items.length; i1++) {
-            var it = dr.items[i1];
-            var pinfo = prodStockMap[String(it.product_id)];
-            if (!pinfo) {
-              __t('stock_product_missing');
-              return __finishTimings({
-                ok:false, error:'PRODUCT_NOT_FOUND', product_id:String(it.product_id)
-              });
-            }
-            // Revalidate against the fresh sheet row while holding the lock. A product or
-            // variant edit between prepare and commit must never fall back to product stock.
-            var freshVariant = resolveServerVariantSelection_(
-              { id:it.product_id, price:it.unit_base_price, variants:pinfo.variants },
-              it.selected_variants
-            );
-            if (!freshVariant.ok) {
-              __t('stock_variant_changed');
-              return __finishTimings({
-                ok:false, error:freshVariant.error, product_id:String(it.product_id),
-                variant_group:freshVariant.variant_group || ''
-              });
-            }
-            var sel = freshVariant.selected_variants;
-            var effStock = pinfo.prodStock;
-            var matchedG = -1, matchedO = -1;
-          for (var gi2 = 0; gi2 < pinfo.variants.length; gi2++) {
-            var sg = pinfo.variants[gi2];
-            var chosen = sel[sg.name];
-            if (!chosen) continue;
-            for (var oi2 = 0; oi2 < (sg.options || []).length; oi2++) {
-                if (sg.options[oi2].label === chosen) {
-                  effStock = sg.options[oi2].stock === undefined ? -1 : Number(sg.options[oi2].stock);
-                  matchedG = gi2; matchedO = oi2;
-                  break;
-              }
-            }
+        var dr = drafts[d1];
+        for (var i1 = 0; i1 < dr.items.length; i1++) {
+          var it = dr.items[i1];
+          var pinfo = prodStockMap[String(it.product_id)];
+          if (!pinfo) {
+            __t('stock_product_missing');
+            return __finishTimings({
+              ok:false, error:'PRODUCT_NOT_FOUND', product_id:String(it.product_id)
+            });
           }
-          var stockKey = String(it.product_id) + '::' + (matchedG >= 0 ? (matchedG + '.' + matchedO) : 'product');
+          // Revalidate against the fresh sheet row while holding the lock. A product or
+          // variant edit between prepare and commit must never fall back to product stock.
+          var freshVariant = resolveServerVariantSelection_(
+            { id:it.product_id, price:it.unit_base_price, variants:pinfo.variants },
+            it.selected_variants
+          );
+          if (!freshVariant.ok) {
+            __t('stock_variant_changed');
+            return __finishTimings({
+              ok:false, error:freshVariant.error, product_id:String(it.product_id),
+              variant_group:freshVariant.variant_group || '',
+              title:it.title || String(it.product_id),
+              selected_variants:it.selected_variants || {}
+            });
+          }
+          // SKU products draw from the combination's own stock; legacy products from
+          // the last selected option (pre-SKU behavior); no-variant products from col 15.
+          var target = _resolveStockTarget_(pinfo, freshVariant.selected_variants);
+          var stockKey = _stockTargetId_(it.product_id, target);
           var cumulativeQty = (requestedSoFar[stockKey] || 0) + it.qty;
           requestedSoFar[stockKey] = cumulativeQty;
-          if (effStock !== -1 && effStock < cumulativeQty) {
+          if (target.effStock !== -1 && target.effStock < cumulativeQty) {
             __t('stock_insufficient');
             return __finishTimings({
               ok:false, error:'STOCK_INSUFFICIENT',
@@ -5929,36 +6415,31 @@ function submitOrderRpc(payload) {
               variant_key: it.variant_key || '',
               selected_variants: it.selected_variants || {},
               requested_qty: cumulativeQty,
-              available_qty: Math.max(0, effStock)
+              available_qty: Math.max(0, target.effStock)
             });
           }
-          pendingDeducts.push({
-            pid: String(it.product_id), type: matchedG >= 0 ? 'variant' : 'product',
-            gIdx: matchedG, oIdx: matchedO, qty: it.qty, eff: effStock
-          });
+          pendingDeducts.push({ pid: String(it.product_id), target: target, qty: it.qty });
         }
       }
 
       // 5c. Apply product stock deductions in-memory, then batched write per touched row
       pendingDeducts.forEach(function(pd) {
-        if (pd.eff === -1) return;
+        if (pd.target.effStock === -1) return;
         var pinfo = prodStockMap[pd.pid];
         if (!pinfo) return;
-        if (pd.type === 'variant') {
-          var curr = Number(pinfo.variants[pd.gIdx].options[pd.oIdx].stock);
-          pinfo.variants[pd.gIdx].options[pd.oIdx].stock = Math.max(0, curr - pd.qty);
-        } else {
-          pinfo.prodStock = Math.max(0, pinfo.prodStock - pd.qty);
-        }
+        // Read the running value so repeated lines on one target deduct cumulatively.
+        var curStock = _getStockTargetValue_(pinfo, pd.target);
+        _setStockTargetValue_(pinfo, pd.target, Math.max(0, curStock - pd.qty));
         pinfo.touched = true;
       });
       Object.keys(prodStockMap).forEach(function(pid) {
         var pinfo = prodStockMap[pid];
         if (!pinfo.touched) return;
-        // One row write covering both stock cells (cols 11 + 15) — note these are non-adjacent
+        // Stock cells: cols 11 (legacy option stock), 15 (product), 21 (SKUs) — non-adjacent
         prodSh.getRange(pinfo.rowNo, 11).setValue(JSON.stringify(pinfo.variants));
         prodSh.getRange(pinfo.rowNo, 15).setValue(pinfo.prodStock);
-        snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants });
+        if (pinfo.skus) prodSh.getRange(pinfo.rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(pinfo.skus));
+        snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants, skus: pinfo.skus });
       });
       __t('stock_done');
 
@@ -6060,6 +6541,7 @@ function submitOrderRpc(payload) {
               if (!pinfo.touched) return;
               prodSh.getRange(pinfo.rowNo, 11).setValue(pinfo.origVariantsJson);
               prodSh.getRange(pinfo.rowNo, 15).setValue(pinfo.origProdStockCell);
+              prodSh.getRange(pinfo.rowNo, PROD_COL_VARIANT_SKUS).setValue(pinfo.origSkusCell);
             });
             Object.keys(giftStockMap).forEach(function(gid) {
               var ginfo = giftStockMap[gid];
@@ -6509,28 +6991,6 @@ function _collectOrderStockLines_(items) {
   return { products: products, gifts: gifts };
 }
 
-// Resolve which stock cell a product line draws from. Mirrors submitOrderRpc's
-// variant matching exactly so restore/deduct stays symmetric with checkout.
-// pinfo = { prodStock, variants }. Returns { type, gIdx, oIdx, effStock }.
-function _resolveItemStockTarget_(pinfo, selectedVariants) {
-  var sel = selectedVariants || {};
-  var effStock = pinfo.prodStock;
-  var matchedG = -1, matchedO = -1;
-  for (var gi = 0; gi < (pinfo.variants || []).length; gi++) {
-    var sg = pinfo.variants[gi];
-    var chosen = sel[sg.name];
-    if (!chosen) continue;
-    for (var oi = 0; oi < (sg.options || []).length; oi++) {
-      if (sg.options[oi].label === chosen && sg.options[oi].stock !== undefined) {
-        effStock = Number(sg.options[oi].stock);
-        matchedG = gi; matchedO = oi;
-        break;
-      }
-    }
-  }
-  return { type: matchedG >= 0 ? 'variant' : 'product', gIdx: matchedG, oIdx: matchedO, effStock: effStock };
-}
-
 // Apply a stock change for one order's lines. CALLER MUST HOLD THE SCRIPT LOCK.
 // direction: 'deduct' (all-or-nothing; pre-checks every line) | 'restore'.
 // Returns { ok:true, snapshotUpdates:[...] } or, for deduct only,
@@ -6542,7 +7002,7 @@ function _changeOrderStock_(items, direction) {
   // ---- products ----
   var prodSh = sheetProd_();
   var prodLastRow = prodSh.getLastRow();
-  var prodSheetData = prodLastRow >= 2 ? prodSh.getRange(2, 1, prodLastRow - 1, 15).getValues() : [];
+  var prodSheetData = prodLastRow >= 2 ? prodSh.getRange(2, 1, prodLastRow - 1, PROD_COL_VARIANT_SKUS).getValues() : [];
   var prodIdToIdx = {};
   for (var pi = 0; pi < prodSheetData.length; pi++) prodIdToIdx[String(prodSheetData[pi][0])] = pi;
 
@@ -6558,20 +7018,25 @@ function _changeOrderStock_(items, direction) {
       rowNo: idx + 2,
       prodStock: (function(){ var x = Number(row[14]); return isNaN(x) ? -1 : x; })(),
       variants: parsedVars,
+      skus: _parseVariantSkusCell_(row[PROD_COL_VARIANT_SKUS - 1]),
       touched: false
     };
   });
 
   // Aggregate per stock target so repeated lines on the same variant net correctly.
-  var prodTargets = {}; // key -> { pid, type, gIdx, oIdx, cur, need, title }
+  var prodTargets = {}; // key -> { pid, target, cur, need, title }
   lines.products.forEach(function(ln) {
     var pinfo = prodStockMap[ln.product_id];
     if (!pinfo) return; // vanished product — nothing to track
-    var t = _resolveItemStockTarget_(pinfo, ln.selected_variants);
+    // Same resolver as submitOrderRpc's commit, so deduct/restore stay symmetric.
+    var t = _resolveStockTarget_(pinfo, ln.selected_variants);
     if (t.effStock === -1) return; // unlimited — skip both directions
-    var key = t.type === 'variant' ? (ln.product_id + '|' + t.gIdx + '|' + t.oIdx) : (ln.product_id + '|__prod__');
+    // A SKU product line whose combination no longer exists (option renamed or
+    // removed) has nothing to restore into; never invent a new SKU for it.
+    if (t.type === 'sku' && !(pinfo.skus && Object.prototype.hasOwnProperty.call(pinfo.skus, t.key))) return;
+    var key = _stockTargetId_(ln.product_id, t);
     if (!prodTargets[key]) {
-      prodTargets[key] = { pid: ln.product_id, type: t.type, gIdx: t.gIdx, oIdx: t.oIdx, cur: t.effStock, need: 0, title: ln.title };
+      prodTargets[key] = { pid: ln.product_id, target: t, cur: t.effStock, need: 0, title: ln.title };
     }
     prodTargets[key].need += ln.qty;
   });
@@ -6630,11 +7095,7 @@ function _changeOrderStock_(items, direction) {
     var pinfo = prodStockMap[t.pid];
     if (!pinfo) return;
     var next = direction === 'deduct' ? Math.max(0, t.cur - t.need) : (t.cur + t.need);
-    if (t.type === 'variant') {
-      pinfo.variants[t.gIdx].options[t.oIdx].stock = next;
-    } else {
-      pinfo.prodStock = next;
-    }
+    _setStockTargetValue_(pinfo, t.target, next);
     pinfo.touched = true;
   });
   Object.keys(prodStockMap).forEach(function(pid) {
@@ -6642,7 +7103,8 @@ function _changeOrderStock_(items, direction) {
     if (!pinfo.touched) return;
     prodSh.getRange(pinfo.rowNo, 11).setValue(JSON.stringify(pinfo.variants));
     prodSh.getRange(pinfo.rowNo, 15).setValue(pinfo.prodStock);
-    snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants });
+    if (pinfo.skus) prodSh.getRange(pinfo.rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(pinfo.skus));
+    snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants, skus: pinfo.skus });
   });
 
   // ---- apply gift writes ----
@@ -7836,15 +8298,20 @@ function _getScheduleStatus_(enabled, startsAt, endsAt, noEndDate, now) {
  * PRODUCT SALE WINDOW
  * ============================================================ */
 
+function _productSortPrice_(p) {
+  var m = Number(p && p.min_price);
+  return isFinite(m) && m > 0 ? m : Number(p && p.price || 0);
+}
+
 function _isProductPublishable_(product) {
   if (!product) return { ok: false, reason: 'missing' };
   if (!product.title || !String(product.title).trim()) return { ok: false, reason: 'no_title' };
   var basePriceOk = Number(product.price) > 0;
   var variantsOk = false;
   if (Array.isArray(product.variants) && product.variants.length) {
-    variantsOk = product.variants.every(function(g){
-      return (g.options || []).every(function(o){ return Number(o.price) > 0; });
-    });
+    // 'add' options may legitimately be 0 — what matters is that every
+    // purchasable combination has a positive unit price.
+    variantsOk = deriveVariantProductPrice_(product.variants, product.price, product.variant_skus) !== null;
   }
   if (!basePriceOk && !variantsOk) return { ok: false, reason: 'no_price' };
   if (product.sale_mode !== 'disabled') {

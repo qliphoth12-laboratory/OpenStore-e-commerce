@@ -157,17 +157,46 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 |---|---|
 | `id` | product id |
 | `title`, `desc`, `badge` | ข้อมูลแสดงผลสินค้า |
-| `price` | base price |
+| `price` | มีกลุ่ม `set` = ราคาต่ำสุดที่คำนวณได้ (derived) · มีแต่กลุ่ม `add` = ราคาฐานที่กลุ่ม add บวกเพิ่ม |
 | `image_drive_file_id`, `image_url` | รูปหลัก |
-| `variants_json` | variant groups/options เช่น size/color/ราคา/stock |
+| `variants_json` | variant groups `[{name, type, price_mode, options:[{label, price, weight_grams, image…}]}]` |
 | `extra_images_json` | รูปเพิ่มเติม |
-| `weight_grams` | น้ำหนักสินค้า |
+| `weight_grams` | น้ำหนักสินค้า (สินค้ามี variant: ค่าเริ่มต้นเมื่อ SKU ไม่ระบุน้ำหนัก) |
 | `allowed_shipping_ids` | method ids ที่สินค้านี้อนุญาตให้จัดส่ง |
 | `stock` | stock ระดับสินค้า ถ้าใช้ `-1` หมายถึงไม่จำกัด |
 | `sale_starts_at`, `sale_ends_at`, `sale_mode` | สถานะการขายและ schedule |
+| `variant_skus_json` (col 21) | สต็อก/น้ำหนัก/ราคาพิเศษ ต่อ combination `{ variant_key: { stock, weight_grams?, price? } }` |
 
 `sale_mode` เป็น source of truth หลักของสถานะขาย ค่า legacy เช่น `active`, `sale_enabled`, `sale_no_end_date`
 ยังถูก sync ไว้เพื่อให้รายงานเก่าหรือคนอ่านชีตดูได้ง่าย แต่ logic ใหม่อ่านจาก `sale_mode`
+
+#### Variant pricing และสต็อกต่อ combination (SKU)
+
+แต่ละกลุ่มใน `variants_json` มี `price_mode`:
+
+- `set` (ตั้งราคา): ราคาของตัวเลือกคือราคาเต็มของสินค้า (ต้อง > 0) · มีได้ **ไม่เกิน 1 กลุ่ม** (`TOO_MANY_SET_GROUPS`)
+- `add` (บวกเพิ่ม): ราคาของตัวเลือกบวกเพิ่มจากราคาฐาน (≥ 0, ใส่ 0 ได้)
+- ไม่มี `price_mode` (ข้อมูลเก่า) = `set` และกลุ่ม `set` ตัวสุดท้ายที่เลือกชนะ จึงได้ราคาเท่าเดิมทุกบาท
+
+```
+ราคาต่อหน่วย = SKU.price (ถ้า > 0)
+             || (ตัวเลือกในกลุ่ม set หรือ product.price ถ้าไม่มีกลุ่ม set) + Σ ราคาตัวเลือกในกลุ่ม add
+สต็อก        = มี variant_skus_json → SKU ของ combination นั้น (ไม่มี key = 0)
+               ไม่มี (ข้อมูลเก่า)     → ตัวเลือกกลุ่มสุดท้ายที่มี stock (พฤติกรรมเดิม)
+               ไม่มี variant        → product.stock
+น้ำหนัก       = SKU.weight_grams > 0 → ตัวเลือกตัวสุดท้ายที่ weight > 0 → product.weight_grams
+```
+
+- SKU key คือ `variant_key` เดิม (`buildVariantKey_`) promotion/gift target ที่อ้าง key จึงใช้ต่อได้
+- จำนวน combination สูงสุด `MAX_VARIANT_COMBOS = 300`
+- ฟังก์ชันกลาง (pure): `computeVariantUnitPrice_`, `resolveVariantSku_`, `deriveVariantProductPrice_`,
+  `sanitizeVariantGroups_`, `sanitizeVariantSkus_`, `_resolveStockTarget_` — checkout, preview, snapshot,
+  stock commit/restore และ stock editor ใช้ชุดเดียวกัน; `index.html`, `edit-store.html`, `product.html`,
+  `promotion.html` มี JS mirror ที่ `QA/unit/variant-*.test.js` ตรวจว่าได้ผลเท่ากับ backend
+- snapshot เพิ่ม `variant_skus`, `variant_skus_source` (`sku`/`legacy`), `min_price` และ `options[].stock`
+  ของสินค้า SKU เป็นผลรวมต่อ option (ไว้แสดงผล)
+- สินค้าเก่าย้ายเป็น SKU เมื่อแอดมินบันทึกในหน้าแก้ไขสินค้าหรือหน้า stock editor (`skuStocks`);
+  ถ้าเดิมมีหลายกลุ่ม ระบบคัดลอกสต็อกของกลุ่มสุดท้ายให้ทุกคู่และแสดงคำเตือนให้ตรวจสอบ
 
 ### `orders`
 
