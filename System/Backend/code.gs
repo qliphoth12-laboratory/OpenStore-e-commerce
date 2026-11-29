@@ -3237,38 +3237,39 @@ function sanitizeVariantGroup_(g, explicitModes) {
   }
 
   if (!Array.isArray(g.options) || g.options.length === 0) {
-    return { ok:false, error: 'variant "' + nameR.value + '": ต้องมี options อย่างน้อย 1 รายการ' };
+    return { ok:false, error: 'กลุ่ม "' + nameR.value + '" ยังไม่มีตัวเลือก กรุณาเพิ่มอย่างน้อย 1 ตัวเลือก' };
   }
   if (g.options.length > 100) {
-    return { ok:false, error: 'variant "' + nameR.value + '": options เกิน 100 รายการ' };
+    return { ok:false, error: 'กลุ่ม "' + nameR.value + '" มีตัวเลือกเกิน 100 รายการ กรุณาลดจำนวนตัวเลือก' };
   }
 
   var cleanOptions = [];
   var seenOptionLabels = {};
   for (var i = 0; i < g.options.length; i++) {
     var opt = g.options[i];
-    if (!opt || typeof opt !== 'object') return { ok:false, error: 'variant option ที่ ' + i + ': ไม่ถูกต้อง' };
+    if (!opt || typeof opt !== 'object') return { ok:false, error: 'ตัวเลือกที่ ' + (i + 1) + ' ในกลุ่ม "' + nameR.value + '" มีข้อมูลไม่ถูกต้อง' };
     var labelR = normalizePlainText_(opt.label, { maxLen:VLEN.SHORT, fieldName:'variant.option.label' });
     if (!labelR.ok) return labelR;
     var optionKey = '$' + String(labelR.value).toLowerCase();
     if (Object.prototype.hasOwnProperty.call(seenOptionLabels, optionKey)) {
-      return { ok:false, error:'variant "' + nameR.value + '": ชื่อตัวเลือก "' + labelR.value + '" ซ้ำกัน' };
+      return { ok:false, error:'กลุ่ม "' + nameR.value + '" มีตัวเลือกชื่อ "' + labelR.value + '" ซ้ำกัน กรุณาเปลี่ยนชื่อหรือลบตัวที่ซ้ำ' };
     }
     seenOptionLabels[optionKey] = true;
+    var optionRef = 'ตัวเลือก "' + labelR.value + '" ในกลุ่ม "' + nameR.value + '"';
     if (!_variantHasValue_(opt.price)) {
-      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': กรุณาระบุราคา' };
+      return { ok:false, error: optionRef + ': กรุณาใส่ราคา' };
     }
     var optionPrice = Number(opt.price);
     if (mode === 'add') {
       if (!isFinite(optionPrice) || optionPrice < 0) {
-        return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': ราคาบวกเพิ่มต้องเป็น 0 ขึ้นไป (ใส่ 0 ได้ถ้าตัวเลือกนี้ไม่ต้องบวกเพิ่ม)' };
+        return { ok:false, error: optionRef + ': ราคาที่บวกเพิ่มต้องเป็น 0 บาทขึ้นไป (ใส่ 0 ได้ถ้าตัวเลือกนี้ไม่ต้องบวกเพิ่ม)' };
       }
     } else if (!isFinite(optionPrice) || optionPrice <= 0) {
-      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': ราคาต้องมากกว่า 0' };
+      return { ok:false, error: optionRef + ': กรุณาใส่ราคาขายที่มากกว่า 0 บาท' };
     }
     var optionWeight = _variantHasValue_(opt.weight_grams) ? Number(opt.weight_grams) : 0;
     if (!isFinite(optionWeight) || optionWeight < 0) {
-      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': น้ำหนักต้องเป็น 0 กรัมขึ้นไป' };
+      return { ok:false, error: optionRef + ': น้ำหนักต้องเป็น 0 กรัมขึ้นไป' };
     }
     var cleanOpt = {
       label:        labelR.value,
@@ -3280,7 +3281,7 @@ function sanitizeVariantGroup_(g, explicitModes) {
     if (opt.stock !== undefined) {
       var optionStock = _normStockValue_(opt.stock);
       if (optionStock === null) {
-        return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': สต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
+        return { ok:false, error: optionRef + ': สต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
       }
       cleanOpt.stock = optionStock;
     }

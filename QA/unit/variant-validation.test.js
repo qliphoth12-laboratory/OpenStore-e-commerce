@@ -77,7 +77,7 @@ r.test('"add" price 0 is accepted', () => {
   assert.strictEqual(res.value[0].options[0].price, 0);
 });
 r.test('"add" negative price is rejected', () => {
-  rejects(be.sanitizeVariantGroups_([group('Color', 'add', opts([['Black', -5]]))]), /0 ขึ้นไป/);
+  rejects(be.sanitizeVariantGroups_([group('Color', 'add', opts([['Black', -5]]))]), /0 บาทขึ้นไป/);
 });
 r.test('NaN / text / Infinity / empty prices are rejected in both modes', () => {
   ['set', 'add'].forEach((mode) => {
@@ -85,7 +85,7 @@ r.test('NaN / text / Infinity / empty prices are rejected in both modes', () => 
       rejects(be.sanitizeVariantGroups_([group('G', mode, [{ label: 'x', price: bad }])]), null, mode + ' ' + bad);
     });
     ['', null, undefined, '   '].forEach((empty) => {
-      rejects(be.sanitizeVariantGroups_([group('G', mode, [{ label: 'x', price: empty }])]), /กรุณาระบุราคา/, mode + ' ' + empty);
+      rejects(be.sanitizeVariantGroups_([group('G', mode, [{ label: 'x', price: empty }])]), /กรุณาใส่ราคา/, mode + ' ' + empty);
     });
   });
 });

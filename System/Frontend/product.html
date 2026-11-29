@@ -101,7 +101,8 @@
     .table-loading-overlay { position:absolute; inset:0; background:rgba(255,255,255,.6); display:flex; align-items:center; justify-content:center; z-index:10; pointer-events:none; }
     .table-loading-overlay .spinner-border { width:1.75rem; height:1.75rem; border-width:.2rem; color:#6b7280; }
     .tbl-wrap-pos { position:relative; }
-    tbody.is-loading { opacity:.5; pointer-events:none; }
+    /* Dimmed while refreshing but still clickable — edit/delete act on the row's id. */
+    tbody.is-loading { opacity:.5; }
 
     .loading-thumb {
       width: 56px;
@@ -893,10 +894,12 @@
           if (_cl !== _pgPage) { _pgPage = _cl; _refetch = true; return; }
         }
 
-        // pre-warm image cache for current page only
+        // Warm the image cache for this page in the background. Rows render right
+        // away (each thumbnail loads itself via applyImgLoad); waiting for every
+        // Drive download here kept the list locked for seconds after each save.
         const ids = newItems.map(p => p.image_drive_file_id).filter(Boolean);
         const need = ids.filter(id => !getImgCache()[id]);
-        if (need.length) await Promise.allSettled(need.map(id => driveFileToDataUrl(id)));
+        if (need.length) Promise.allSettled(need.map(id => driveFileToDataUrl(id)));
 
         items = newItems;
         setProdCache(items);
@@ -1679,6 +1682,14 @@
       }
       const preview = _variantPreviewProduct();
       const formulaProduct = Object.assign({}, preview, { variant_skus: null });
+      // With more than one "set" group the formula is undefined (save is blocked
+      // too) — show a dash instead of a misleading number such as ฿0.
+      const formulaInvalid = variantGroups.filter(g => _variantGroupPriceMode(g) === 'set').length > 1;
+      const formulaCell = sel => {
+        if (formulaInvalid) return '<span title="แก้ให้เหลือกลุ่ม &quot;ตั้งราคา&quot; 1 กลุ่มก่อน">—</span>';
+        const v = computeVariantUnitPrice(formulaProduct, sel);
+        return (isFinite(v) && v > 0) ? _bahtText(v) : '—';
+      };
       html += '<div class="table-responsive"><table class="table table-sm align-middle mb-0">'
         + '<thead><tr class="small text-muted"><th>ตัวเลือก</th><th class="text-end">ราคาตามสูตร</th>'
         + '<th style="min-width:96px">ราคาพิเศษ</th><th style="min-width:96px">น้ำหนัก (ก.)</th><th style="min-width:96px">สต็อก</th></tr></thead><tbody>';
@@ -1688,7 +1699,7 @@
         const val = v => (v === '' || v === null || v === undefined) ? '' : escHtml(String(v));
         html += '<tr>'
           + '<td class="small">' + escHtml(r.label) + '</td>'
-          + '<td class="text-end small text-muted">' + _bahtText(computeVariantUnitPrice(formulaProduct, r.sel)) + '</td>'
+          + '<td class="text-end small text-muted">' + formulaCell(r.sel) + '</td>'
           + '<td><input type="number" min="1" step="1" class="form-control form-control-sm" placeholder="ตามสูตร" data-sku-key="' + k + '" data-sku-field="price" value="' + val(e.price) + '"></td>'
           + '<td><input type="number" min="0" step="1" class="form-control form-control-sm" placeholder="ค่าเริ่มต้น" data-sku-key="' + k + '" data-sku-field="weight_grams" value="' + val(e.weight_grams) + '"></td>'
           + '<td><input type="number" min="-1" step="1" class="form-control form-control-sm" placeholder="∞" data-sku-key="' + k + '" data-sku-field="stock" value="' + (Number(e.stock) === -1 ? '' : val(e.stock)) + '"></td>'
@@ -1771,9 +1782,11 @@
         if (mode === 'set') setGroups.push(gi);
         const groupName = String(group?.name || '').trim();
         const groupKey = groupName.toLowerCase();
+        // Name things the way the admin sees them: "กลุ่ม "สี"" rather than "Variant กลุ่มที่ 2".
+        const groupRef = groupName ? 'กลุ่ม "' + groupName + '"' : 'กลุ่มตัวเลือกที่ ' + groupNo;
         if (!groupName) {
           issues.push({
-            message: 'Variant กลุ่มที่ ' + groupNo + ': กรุณาใส่ชื่อกลุ่ม',
+            message: 'กลุ่มตัวเลือกที่ ' + groupNo + ' ยังไม่มีชื่อ กรุณาใส่ชื่อกลุ่ม เช่น สี หรือ ขนาด',
             selector: '[data-vi="' + gi + '"][data-field="name"]'
           });
         } else {
@@ -1783,7 +1796,7 @@
         const options = Array.isArray(group?.options) ? group.options : [];
         if (!options.length) {
           issues.push({
-            message: 'Variant กลุ่มที่ ' + groupNo + ': ต้องมีตัวเลือกอย่างน้อย 1 รายการ',
+            message: groupRef + ' ยังไม่มีตัวเลือก กรุณากด "เพิ่มตัวเลือก" อย่างน้อย 1 ตัวเลือก',
             selector: '[data-add-opt="' + gi + '"]',
             groupSelector: '[data-variant-group="' + gi + '"]'
           });
@@ -1794,9 +1807,12 @@
           const optionNo = oi + 1;
           const optionLabel = String(opt?.label || '').trim();
           const optionKey = optionLabel.toLowerCase();
+          const optionRef = optionLabel
+            ? 'ตัวเลือก "' + optionLabel + '" ใน' + groupRef
+            : 'ตัวเลือกที่ ' + optionNo + ' ใน' + groupRef;
           if (!optionLabel) {
             issues.push({
-              message: 'Variant กลุ่มที่ ' + groupNo + ' ตัวเลือกที่ ' + optionNo + ': กรุณาใส่ชื่อตัวเลือก',
+              message: optionRef + ' ยังไม่มีชื่อ กรุณาใส่ชื่อตัวเลือก เช่น แดง หรือ L',
               selector: '[data-vi="' + gi + '"][data-oi="' + oi + '"][data-field="label"]'
             });
           } else {
@@ -1808,9 +1824,9 @@
           const priceSelector = '[data-vi="' + gi + '"][data-oi="' + oi + '"][data-field="price"]';
           const missing = rawPrice === '' || rawPrice === null || rawPrice === undefined || !Number.isFinite(price);
           if (mode === 'add' && (missing || price < 0)) {
-            issues.push({ message: 'Variant กลุ่มที่ ' + groupNo + ' ตัวเลือกที่ ' + optionNo + ': กรุณาใส่ราคาบวกเพิ่มตั้งแต่ 0 ขึ้นไป (ใส่ 0 ได้ถ้าตัวเลือกนี้ไม่ต้องบวกเพิ่ม)', selector: priceSelector });
+            issues.push({ message: optionRef + ': ราคาที่บวกเพิ่มต้องเป็น 0 บาทขึ้นไป (ใส่ 0 ได้ถ้าตัวเลือกนี้ไม่ต้องบวกเพิ่ม)', selector: priceSelector });
           } else if (mode === 'set' && (missing || price <= 0)) {
-            issues.push({ message: 'Variant กลุ่มที่ ' + groupNo + ' ตัวเลือกที่ ' + optionNo + ': ราคาต้องมากกว่า 0', selector: priceSelector });
+            issues.push({ message: optionRef + ': กรุณาใส่ราคาขายที่มากกว่า 0 บาท', selector: priceSelector });
           }
         });
         optionNames.forEach(entry => {
@@ -1819,7 +1835,7 @@
             '[data-vi="' + gi + '"][data-oi="' + oi + '"][data-field="label"]'
           );
           issues.push({
-            message: 'Variant กลุ่มที่ ' + groupNo + ': ชื่อตัวเลือก “' + entry.label + '” ซ้ำกัน',
+            message: groupRef + ' มีตัวเลือกชื่อ “' + entry.label + '” ซ้ำกัน กรุณาเปลี่ยนชื่อหรือลบตัวที่ซ้ำ',
             selector: selectors[1],
             selectors
           });
@@ -1829,7 +1845,7 @@
         if (entry.indexes.length < 2) return;
         const selectors = entry.indexes.map(gi => '[data-vi="' + gi + '"][data-field="name"]');
         issues.push({
-          message: 'ชื่อกลุ่ม Variant “' + entry.label + '” ซ้ำกัน',
+          message: 'มีกลุ่มตัวเลือกชื่อ “' + entry.label + '” ซ้ำกัน กรุณาเปลี่ยนชื่อหรือรวมเป็นกลุ่มเดียว',
           selector: selectors[1],
           selectors
         });
@@ -1902,7 +1918,7 @@
       });
       await Swal.fire({
         icon: 'warning',
-        title: 'ข้อมูล Variant ไม่ถูกต้อง',
+        title: 'ตัวเลือกสินค้ายังไม่ครบหรือไม่ถูกต้อง',
         html: '<div class="text-start small">กรุณาตรวจสอบข้อมูลต่อไปนี้<ul class="mb-0 mt-2">' +
           issues.map(issue => '<li>' + escHtml(issue.message) + '</li>').join('') + '</ul></div>',
         confirmButtonText: 'ตกลง',

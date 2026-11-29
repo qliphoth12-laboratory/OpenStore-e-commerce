@@ -953,6 +953,7 @@
         + '</tr>';
     }
     tbody.innerHTML = rows;
+    tbody.dataset.rowsHtml = '';
   }
 
   function _showOrderOverlay() {
@@ -1024,6 +1025,7 @@
         '<tr><td colspan="8" class="text-center text-danger py-4">' +
         '<i class="bi bi-exclamation-circle me-2"></i>' + escapeHtml(_msg) +
         '</td></tr>';
+      document.getElementById('ordersBody').dataset.rowsHtml = '';
       _firstLoad = true;
     } finally {
       _pgLoading = false;
@@ -1100,6 +1102,7 @@
 
     if (!pageList.length) {
       tbody.innerHTML = '';
+      tbody.dataset.rowsHtml = '';
       empty.classList.remove('d-none');
       var _isFiltered = (searchQ && searchQ.trim()) || (currentFilter && currentFilter !== 'all');
       var _msgEl = document.getElementById('emptyStateMsg');
@@ -1136,21 +1139,34 @@
         + '</tr>';
     });
 
-    tbody.innerHTML = html;
+    // A background refresh usually produces the same rows. Re-writing them anyway
+    // swaps the row under the cursor between mousedown and mouseup, and the
+    // browser then drops the click (the eye button "did nothing"). Only touch
+    // the DOM when the rows really changed; keep checked boxes on re-render.
+    if (tbody.dataset.rowsHtml !== html) {
+      var _checked = {};
+      tbody.querySelectorAll('.row-chk:checked').forEach(function(c) { _checked[c.value] = true; });
+      tbody.innerHTML = html;
+      tbody.dataset.rowsHtml = html;
+      tbody.querySelectorAll('.row-chk').forEach(function(c) { if (_checked[c.value]) c.checked = true; });
+    }
     _pgUpdateOrderBar();
     _prefetchVisiblePage(pageList);
+    _bindOrderRowClicks(tbody);
+  }
 
-    tbody.querySelectorAll('tr[data-id]').forEach(function(tr) {
-      tr.addEventListener('click', function() {
-        openDetail(tr.getAttribute('data-id'));
-      });
-    });
-
-    tbody.querySelectorAll('.btn-open-detail').forEach(function(btn) {
-      btn.addEventListener('click', function(event) {
-        event.stopPropagation();
-        openDetail(btn.getAttribute('data-id'));
-      });
+  // One delegated listener for the whole table (rows and the eye button), bound
+  // once, so it keeps working across re-renders.
+  function _bindOrderRowClicks(tbody) {
+    if (tbody.dataset.clickBound === '1') return;
+    tbody.dataset.clickBound = '1';
+    tbody.addEventListener('click', function(event) {
+      var target = event.target;
+      if (target.closest('.row-chk, td:first-child input, label')) return; // checkbox column
+      var btn = target.closest('.btn-open-detail');
+      var tr = btn ? null : target.closest('tr[data-id]');
+      var id = btn ? btn.getAttribute('data-id') : (tr && tr.getAttribute('data-id'));
+      if (id) openDetail(id);
     });
   }
 
