@@ -272,9 +272,11 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 เก็บ promotion rules
 
 - รองรับส่วนลดแบบ fixed/percent
-- target ได้ทั้งทุกสินค้า สินค้าเฉพาะรายการ หรือ variant เฉพาะ
+- target เป็น `all` (ทั้งร้าน) หรือ `items` = รายการเดียว `[{product_id, variant_key}]` ผสมได้ทั้งสินค้าทั้งตัว (`variant_key ''` = ทุกตัวเลือก / สินค้าที่ไม่มีตัวเลือก) และตัวเลือกเจาะจง; ห้ามมีทั้งแบบทุกตัวเลือกและแบบเจาะจงของสินค้าเดียวกันใน target
 - `application_mode` เป็น `direct` หรือ `conditional`; แถว legacy ที่ว่างถือเป็น `direct`
-- `condition_type` + `condition_json` รองรับ `min_subtotal`, `required_products`, `required_variants` และ `match_mode` แบบ `all`/`any`
+- `condition_type` + `condition_json` เป็น `min_subtotal` หรือ `required_items` (`{match_mode:'all'|'any', required_items:[{product_id, variant_key, min_qty}]}`) — รายการทั้งสินค้านับทุกตัวเลือกรวมกัน รายการเจาะจงนับเฉพาะตัวเลือกนั้น
+- บันทึกเป็นรูปแบบใหม่เสมอ; แถวเก่า (`product`/`variant`, `required_products`/`required_variants`) ยังอ่านได้ผ่าน `_legacyTargetToItems_` / `_legacyConditionToItems_` และถูกแปลงเมื่อแก้ไขบันทึกครั้งถัดไป
+- `listPromotionsRpc` / `getPromotionRpc` คืน `validation_warnings` เมื่อ target/เงื่อนไขอ้างถึงสินค้าหรือตัวเลือกที่ไม่มีแล้ว (แอดมินเห็นคำเตือน)
 - `discount_scope` เป็น `item` หรือ `order_total`; `order_total` ใช้ได้เฉพาะ conditional promotion และถูกบันทึกลง `order_discount_json`
 - มี `starts_at`, `ends_at`, `enabled`, `no_end_date`, `deleted_at`
 - status เช่น active/scheduled/expired/disabled คำนวณแบบ dynamic
@@ -289,7 +291,7 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 `gift_rules` คือเงื่อนไขการแจกของแถม เช่น:
 
 - ยอด subtotal ขั้นต่ำ
-- สินค้า/variant ที่เข้าเงื่อนไข
+- รายการสินค้าที่เข้าเงื่อนไข (`required_items` แบบเดียวกับโปรโมชั่น ผสมสินค้าทั้งตัวกับตัวเลือกเจาะจงได้)
 - จำนวนของแถม
 - `repeat_mode`: `once_per_order` หรือ `per_threshold`
 - `match_mode` ใน `condition_json`: `all` หรือ `any`
@@ -457,7 +459,7 @@ Conditional condition แยกจาก discount target: สินค้าท�
 `min_subtotal` ใช้ subtotal หลัง direct promotion แต่ก่อน order-total discount และก่อนค่าส่ง
 
 เมื่อ promotion หลายตัวตรง line เดียวกัน ระบบไม่ stack แต่เลือกตัวที่ทำให้ราคาสุทธิต่ำที่สุด
-ถ้าราคาเท่ากันจึงใช้ specificity (`variant > product > all`) และ `created_at` เป็นตัวตัดสิน
+ถ้าราคาเท่ากันจึงใช้ specificity ของรายการที่ตรง (ตัวเลือกเจาะจง > สินค้าทั้งตัว > ทั้งร้าน) และ `created_at` เป็นตัวตัดสิน
 Conditional promotion ที่ผ่านเงื่อนไขแต่แพ้ราคายังถูกส่งใน preview ด้วย `applied:false` เพื่ออธิบายให้ UI ได้
 
 `discount_scope=order_total` หักส่วนลดครั้งเดียวจาก subtotal ทั้ง cart รองรับ fixed/percent, clamp ไม่เกิน subtotal
