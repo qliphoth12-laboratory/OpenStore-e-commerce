@@ -10554,7 +10554,7 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
             ? '<img data-gift-cond-img data-drive-id="' + escHtml(d.image_drive_file_id || '') + '" data-url="' + escHtml(d.image_url || '') + '" style="display:none">'
             : '<i class="bi bi-box-seam img-fallback"></i>')
           + '</div>'
-          + '<div class="gift-condition-text">' + escHtml(label) + '</div>'
+          + '<div class="gift-condition-text">' + escHtml(label) + (d.type === 'product' ? _promoAnyOptionHtml(d) : '') + '</div>'
           + (qty > 1 ? '<div class="gift-condition-qty">×' + escHtml(qty) + '</div>' : '')
           + '</div>';
       }).join('') + '</div>';
@@ -10776,6 +10776,28 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
         return { name: part.slice(0, eq), value: part.slice(eq + 1) };
       }).filter(Boolean);
     }
+    function _promoReqItems(cond) {
+      cond = cond || {};
+      if (Array.isArray(cond.required_items)) return cond.required_items;
+      return cond.condition_type === 'required_variants'
+        ? (cond.required_variants || []) : (cond.required_products || []);
+    }
+    function _nearIsItems(near) {
+      return near && (near.type === 'required_items' || near.type === 'required_products' || near.type === 'required_variants');
+    }
+    function _promoTargetItems(target) {
+      if (Array.isArray(target.items)) return target.items;
+      return target.product_id ? [target] : [];
+    }
+    function _promoAnyOptionHtml(item) {
+      if (item && !item.variant_key) {
+        var product = _findProductById(item.product_id);
+        if (product && Array.isArray(product.variants) && product.variants.length) {
+          return '<span class="text-muted small"> ทุกตัวเลือก</span>';
+        }
+      }
+      return '';
+    }
     function _promoVariantHtml(variantKey) {
       var pairs = _promoVariantPairs(variantKey);
       if (!pairs.length) return '';
@@ -10792,6 +10814,7 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
         + '<div class="cart-promo-product-main">'
         + '<div class="cart-promo-product-name">' + escHtml(item.title || 'สินค้า') + '</div>'
         + _promoVariantHtml(item.variant_key)
+        + _promoAnyOptionHtml(item)
         + '</div>'
         + (qtyLabel ? '<span class="cart-promo-qty">' + escHtml(qtyLabel) + '</span>' : '')
         + '</div>';
@@ -10804,8 +10827,7 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
           + '<div class="cart-promo-message">ซื้อสินค้ารวมอย่างน้อย <b>' + money(Number(cond.min_subtotal || 0)) + '</b></div>'
           + '</div>';
       }
-      var items = cond.condition_type === 'required_variants'
-        ? (cond.required_variants || []) : (cond.required_products || []);
+      var items = _promoReqItems(cond);
       var title = cond.match_mode === 'any'
         ? 'ซื้อสินค้าอย่างใดอย่างหนึ่งต่อไปนี้ให้ครบ'
         : 'ซื้อสินค้าต่อไปนี้ให้ครบทุกอย่าง';
@@ -10823,7 +10845,7 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
           + '<div class="cart-promo-message">ซื้อเพิ่มอีก <b>' + money(Number(near.remaining || 0)) + '</b></div>'
           + '</div>';
       }
-      var missing = near.missing || [];
+      var missing = _nearIsItems(near) ? (near.missing || []) : [];
       var title = near.match_mode === 'any'
         ? 'เพิ่มสินค้าอย่างใดอย่างหนึ่งต่อไปนี้'
         : 'เพิ่มสินค้าต่อไปนี้ให้ครบ';
@@ -10843,7 +10865,7 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
           + '<div><div class="cart-promo-all-title">สินค้าทุกชิ้นในร้าน</div>'
           + '<div class="cart-promo-all-sub">คำนวณส่วนลดให้สินค้าที่อยู่ในตะกร้าทุกชิ้น</div></div></div></div>';
       }
-      var items = target.items || [];
+      var items = _promoTargetItems(target);
       return '<div class="cart-promo-panel">'
         + '<div class="cart-promo-panel-title"><i class="bi bi-bag-check"></i>' + panelTitle + '</div>'
         + '<div class="cart-promo-products is-target">' + items.map(function(targetItem){
@@ -10880,10 +10902,9 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
         var remaining = Math.max(0, Number(near.remaining || 0));
         pct = Math.max(0, Math.min(100, ((target - remaining) / target) * 100));
         label = remaining > 0 ? ('อีก ' + money(remaining) + ' จะครบ') : 'ใกล้ครบเงื่อนไข';
-      } else if (!done && Array.isArray(near.missing)) {
+      } else if (!done && _nearIsItems(near) && Array.isArray(near.missing)) {
         var cond = item && item.condition ? item.condition : {};
-        var requirements = cond.condition_type === 'required_variants'
-          ? (cond.required_variants || []) : (cond.required_products || []);
+        var requirements = _promoReqItems(cond);
         var missingMap = Object.create(null);
         near.missing.forEach(function(m){
           missingMap[String(m.product_id || '') + '|' + String(m.variant_key || '')] = Math.max(0, Number(m.need || 0));
@@ -11112,24 +11133,6 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
       }
       return item && item.condition_summary ? item.condition_summary : '';
     }
-    function _cartGiftNearMessage(n) {
-      var esc = escHtml;
-      var gift = (n && n.gift) ? n.gift : {};
-      var joinWord = (n.near && n.near.match_mode === 'any') ? ' หรือ ' : ', ';
-      if (n.near && n.near.type === 'min_subtotal') {
-        return 'ซื้อเพิ่มอีก <b>' + money(n.near.remaining) + '</b> เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b> ฟรี';
-      }
-      if (n.near && n.near.type === 'required_products') {
-        var miss = (n.near.missing || []).map(function(m){ return '<b>' + esc(m.title) + '</b> เพิ่มอีก ' + Number(m.need || 0) + ' ชิ้น'; }).join(joinWord);
-        return 'ซื้อ ' + miss + ' เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b>';
-      }
-      if (n.near && n.near.type === 'required_variants') {
-        var missV = (n.near.missing || []).map(function(m){ return '<b>' + esc(m.title) + (m.variant_key ? ' ('+esc(m.variant_key)+')' : '') + '</b> เพิ่มอีก ' + Number(m.need || 0) + ' ชิ้น'; }).join(joinWord);
-        return 'ซื้อ ' + missV + ' เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b>';
-      }
-      var condition = _cartGiftConditionText(n);
-      return esc(condition || '') + ' เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b>';
-    }
     function _cartGiftProgressHtml(item, done) {
       var pct = done ? 100 : 0;
       var label = done ? 'ครบเงื่อนไขแล้ว' : 'กำลังสะสมสิทธิ์';
@@ -11139,8 +11142,8 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
         var remaining = Math.max(0, Number(nearInfo.remaining || 0));
         pct = Math.max(0, Math.min(100, ((target - remaining) / target) * 100));
         label = remaining > 0 ? ('อีก ' + money(remaining) + ' จะครบ') : 'ใกล้ครบเงื่อนไข';
-      } else if (!done && Array.isArray(item && item.condition_details) && Array.isArray(nearInfo.missing)) {
-        var totalReq = item.condition_details.reduce(function(sum, d) { return sum + Number(d.qty || 1); }, 0);
+      } else if (!done && _nearIsItems(nearInfo) && Array.isArray(item && item.condition_details) && Array.isArray(nearInfo.missing)) {
+        var totalReq = item.condition_details.filter(function(d){ return d.type !== 'subtotal'; }).reduce(function(sum, d) { return sum + Number(d.qty || 1); }, 0);
         var missing = nearInfo.missing.reduce(function(sum, m) { return sum + Number(m.need || 0); }, 0);
         pct = totalReq > 0 ? Math.max(0, Math.min(100, ((totalReq - missing) / totalReq) * 100)) : 0;
         label = missing > 0 ? ('เหลืออีก ' + missing + ' ชิ้น') : 'ใกล้ครบเงื่อนไข';
@@ -11175,6 +11178,7 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
     }
     function _giftConditionDetailForMissing(item, missing) {
       var details = Array.isArray(item && item.condition_details) ? item.condition_details : [];
+      missing = missing || {};
       return details.find(function(detail) {
         return String(detail.product_id || '') === String(missing.product_id || '')
           && String(detail.variant_key || '') === String(missing.variant_key || '');
@@ -11196,7 +11200,7 @@ html.pdm-ml #productDetailsModal .modal-content.pdm-content, #productDetailsModa
       }
 
       var cards = [];
-      if (isNear && Array.isArray(nearInfo.missing)) {
+      if (isNear && _nearIsItems(nearInfo) && Array.isArray(nearInfo.missing)) {
         cards = nearInfo.missing.map(function(missing) {
           var detail = _giftConditionDetailForMissing(item, missing);
           return _promoProductCardHtml(detail, 'เพิ่มอีก ' + Number(missing.need || 0) + ' ชิ้น');

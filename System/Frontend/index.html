@@ -2381,7 +2381,7 @@
         variants: [{ name: 'ขนาด', type: 'text', price_mode: 'set', options: [{ label: '5 ซม.', price: 129 }, { label: '7 ซม.', price: 159 }] },
                    { name: 'ลาย', type: 'text', price_mode: 'add', options: [{ label: 'ปกติ', price: 0 }, { label: 'โฮโลแกรม', price: 30 }] }],
         variant_skus: { 'ขนาด=7 ซม.|ลาย=โฮโลแกรม': { stock: 0 }, 'ขนาด=5 ซม.|ลาย=โฮโลแกรม': { stock: 4 } },
-        promotion: { promotion_id: 'demo-promo-1', name: 'เปิดตัวผู้เฝ้าประตู', discount_type: 'percent', discount_value: 15, target_type: 'product', starts_at: iso(NOW - DAY), ends_at: iso(NOW + 2 * DAY + 4 * HOUR), no_end_date: false } },
+        promotion: { promotion_id: 'demo-promo-1', name: 'เปิดตัวผู้เฝ้าประตู', discount_type: 'percent', discount_value: 15, target_type: 'items', items: [{ product_id: 'demo-p01', title: 'พวงกุญแจอะคริลิก “ผู้เฝ้าประตูที่ 12”', variant_key: '' }], starts_at: iso(NOW - DAY), ends_at: iso(NOW + 2 * DAY + 4 * HOUR), no_end_date: false } },
       { id: 'demo-p02', title: 'ชุดโปสการ์ด “เมืองยามค่ำ”', desc: 'โปสการ์ด 4×6 นิ้ว กระดาษ 350 แกรม\nเลือกผิวด้านหรือมุก', price: 89, badge: 'ฮอต', stock: 40, weight_grams: 60, image_drive_file_id: 'demo:postcard:220', created_at: iso(NOW - 9 * DAY),
         variants: [{ name: 'จำนวน', type: 'text', price_mode: 'set', options: [{ label: '3 ใบ', price: 89 }, { label: '6 ใบ', price: 159 }] },
                    { name: 'กระดาษ', type: 'text', price_mode: 'add', options: [{ label: 'ด้าน', price: 0 }, { label: 'มุก', price: 20 }] }] },
@@ -2391,7 +2391,7 @@
         variant_skus: { 'ตัวละคร=ไลลา': { stock: 0 } } },
       { id: 'demo-p05', title: 'อาร์ตปริ้นต์ “ประตูคลิโฟธ”', desc: 'Giclée บนกระดาษอาร์ตไร้กรด\nลงลายเซ็นทุกแผ่น จำกัด 50 แผ่น', price: 290, badge: 'จำกัด', stock: 12, weight_grams: 200, image_drive_file_id: 'demo:print:12', created_at: iso(NOW - 6 * DAY),
         variants: [{ name: 'ขนาด', type: 'text', price_mode: 'set', options: [{ label: 'A4', price: 290 }, { label: 'A3', price: 450 }] }],
-        promotion: { promotion_id: 'demo-promo-2', name: 'Flash Sale คืนวันศุกร์', discount_type: 'fixed', discount_value: 50, target_type: 'product', starts_at: iso(NOW - HOUR), ends_at: iso(NOW + 8 * HOUR + 20 * MIN), no_end_date: false } },
+        promotion: { promotion_id: 'demo-promo-2', name: 'Flash Sale คืนวันศุกร์', discount_type: 'fixed', discount_value: 50, target_type: 'items', items: [{ product_id: 'demo-p05', title: 'อาร์ตปริ้นต์ “ประตูคลิโฟธ”', variant_key: '' }], starts_at: iso(NOW - HOUR), ends_at: iso(NOW + 8 * HOUR + 20 * MIN), no_end_date: false } },
       { id: 'demo-p06', title: 'สติกเกอร์ไดคัท “ห้องแล็บตอนตีสาม”', desc: 'ไวนิลกันน้ำ 6 ชิ้นต่อแผ่น', price: 69, badge: '', stock: -1, weight_grams: 10, image_drive_file_id: 'demo:sticker:45', created_at: iso(NOW - 20 * DAY) },
       { id: 'demo-p07', title: 'เข็มกลัดโลหะ “ตราห้องแล็บ”', desc: 'อีนาเมลแข็ง ชุบทองเหลือง', price: 159, badge: '', stock: 0, weight_grams: 20, image_drive_file_id: 'demo:pin:190', created_at: iso(NOW - 30 * DAY) },
       { id: 'demo-p08', title: 'ผ้าแขวนผนัง “Night Shift”', desc: 'ผ้าพิมพ์ซับลิเมชัน พร้อมไม้แขวน\nผลิตตามจำนวนสั่งจอง', price: 590, badge: 'พรีออเดอร์', stock: -1, weight_grams: 350, image_drive_file_id: 'demo:tapestry:245', created_at: iso(NOW - 3 * HOUR),
@@ -2431,22 +2431,31 @@
     var GIFTS = [
       { gift_id: 'demo-g1', rule_id: 'demo-r1', name: 'ซื้อครบ ฿500 รับโปสการ์ดลับ', description: 'สำหรับออเดอร์ที่ยอดสินค้าหลังส่วนลดตั้งแต่ ฿500', condition_type: 'min_subtotal', min_subtotal: 500, condition_summary: 'ยอดซื้อขั้นต่ำ ฿500',
         gift: { gift_id: 'demo-g1', name: 'โปสการ์ดลับ “เวรดึก”', description: 'ไม่วางขาย พิมพ์จำนวนจำกัด', qty: 1, stock: 12, image_drive_file_id: 'demo:postcard:300' }, ends_at: iso(NOW + 4 * DAY + 12 * HOUR), no_end_date: false, status: 'active' },
-      { gift_id: 'demo-g2', rule_id: 'demo-r2', name: 'พวงกุญแจ 2 ชิ้น รับสติกเกอร์โลโก้', description: 'ซื้อพวงกุญแจรุ่นใดก็ได้ครบ 2 ชิ้น', condition_type: 'required_products', match_mode: 'any',
-        required: [{ product_id: 'demo-p01', qty: 2 }, { product_id: 'demo-p04', qty: 2 }], condition_summary: 'ซื้อพวงกุญแจรุ่นใดรุ่นหนึ่งครบ 2 ชิ้น',
+      { gift_id: 'demo-g2', rule_id: 'demo-r2', name: 'พวงกุญแจ 2 ชิ้น รับสติกเกอร์โลโก้', description: 'ซื้อพวงกุญแจรุ่นใดก็ได้ครบ 2 ชิ้น', condition_type: 'required_items', match_mode: 'any',
+        required_items: [{ product_id: 'demo-p01', variant_key: '', min_qty: 2 }, { product_id: 'demo-p04', variant_key: '', min_qty: 2 }], condition_summary: 'ซื้อพวงกุญแจรุ่นใดรุ่นหนึ่งครบ 2 ชิ้น',
         gift: { gift_id: 'demo-g2', name: 'สติกเกอร์โลโก้ห้องแล็บ', description: 'สติกเกอร์ไวนิลกันน้ำ', qty: 1, stock: -1, image_drive_file_id: 'demo:sticker:280' }, no_end_date: true, status: 'active' },
       { gift_id: 'demo-g3', rule_id: 'demo-r3', name: 'ฉลองครบรอบ 1 ปี', description: 'ทุกออเดอร์ตั้งแต่ ฿1,000 รับพวงกุญแจลิมิเต็ด', condition_type: 'min_subtotal', min_subtotal: 1000, condition_summary: 'ยอดซื้อขั้นต่ำ ฿1,000',
         gift: { gift_id: 'demo-g3', name: 'พวงกุญแจครบรอบ (ลิมิเต็ด)', description: 'มีเพียง 30 ชิ้น', qty: 1, stock: 30, image_drive_file_id: 'demo:keychain:40' }, starts_at: iso(NOW + 2 * DAY), ends_at: iso(NOW + 9 * DAY), no_end_date: false, status: 'scheduled' }
     ];
     function condDetails(g) {
       if (g.condition_type === 'min_subtotal') return [{ type: 'subtotal', amount: g.min_subtotal }];
-      return g.required.map(function (r) { var p = byId(r.product_id); return { type: 'product', product_id: r.product_id, title: p.title, qty: r.qty, image_drive_file_id: p.image_drive_file_id }; });
+      return g.required_items.map(function (r) {
+        var p = byId(r.product_id);
+        return Object.assign({ type: r.variant_key ? 'variant' : 'product', product_id: r.product_id, title: p.title, qty: r.min_qty, image_url: '', image_drive_file_id: p.image_drive_file_id },
+          r.variant_key ? { variant_key: r.variant_key } : {});
+      });
     }
     var PROMOS = [
       { promotion_id: 'demo-cp1', name: 'ซื้อโปสการ์ด 3 ชุด ลดชุดละ ฿20', discount_type: 'fixed', discount_value: 20, discount_scope: 'item',
-        condition: { condition_type: 'required_products', match_mode: 'all', required_products: [{ product_id: 'demo-p02', title: 'ชุดโปสการ์ด “เมืองยามค่ำ”', min_qty: 3 }] },
-        target: { target_type: 'product', items: [{ product_id: 'demo-p02', title: 'ชุดโปสการ์ด “เมืองยามค่ำ”' }] }, ends_at: iso(NOW + 6 * DAY), no_end_date: false },
+        condition: { condition_type: 'required_items', match_mode: 'all', required_items: [{ product_id: 'demo-p02', title: 'ชุดโปสการ์ด “เมืองยามค่ำ”', variant_key: '', min_qty: 3 }] },
+        target: { target_type: 'items', items: [{ product_id: 'demo-p02', title: 'ชุดโปสการ์ด “เมืองยามค่ำ”', variant_key: '' }] }, ends_at: iso(NOW + 6 * DAY), no_end_date: false },
       { promotion_id: 'demo-cp2', name: 'ซื้อครบ ฿800 ลดท้ายบิล 10%', discount_type: 'percent', discount_value: 10, discount_scope: 'order_total',
-        condition: { condition_type: 'min_subtotal', min_subtotal: 800 }, target: { target_type: 'all', items: [] }, no_end_date: true }
+        condition: { condition_type: 'min_subtotal', min_subtotal: 800 }, target: { target_type: 'all', items: [] }, no_end_date: true },
+      { promotion_id: 'demo-cp3', name: 'โปสการ์ดคู่พวงกุญแจรุ่นพิเศษ ลด ฿30', discount_type: 'fixed', discount_value: 30, discount_scope: 'item',
+        condition: { condition_type: 'required_items', match_mode: 'all', required_items: [
+          { product_id: 'demo-p02', title: 'ชุดโปสการ์ด “เมืองยามค่ำ”', variant_key: '', min_qty: 1 },
+          { product_id: 'demo-p01', title: 'พวงกุญแจอะคริลิก “ผู้เฝ้าประตูที่ 12”', variant_key: 'ขนาด=5 ซม.|ลาย=ปกติ', min_qty: 1 }] },
+        target: { target_type: 'items', items: [{ product_id: 'demo-p01', title: 'พวงกุญแจอะคริลิก “ผู้เฝ้าประตูที่ 12”', variant_key: 'ขนาด=5 ซม.|ลาย=ปกติ' }] }, no_end_date: true }
     ];
 
     function cartLines(payload) {
@@ -2457,6 +2466,10 @@
       }).filter(Boolean);
     }
     function qtyOf(lines, pid) { return lines.filter(function (l) { return l.p.id === pid; }).reduce(function (a, l) { return a + l.qty; }, 0); }
+    function reqQty(lines, req) {
+      return lines.filter(function (l) { return l.p.id === req.product_id && (!req.variant_key || l.vk === req.variant_key); })
+        .reduce(function (sum, l) { return sum + l.qty; }, 0);
+    }
     function evalGifts(lines) {
       var sub = lines.reduce(function (a, l) { return a + l.direct * l.qty; }, 0), eligible = [], near = [];
       GIFTS.filter(function (g) { return g.status === 'active'; }).forEach(function (g) {
@@ -2465,24 +2478,39 @@
           if (sub >= g.min_subtotal) eligible.push(base);
           else near.push(Object.assign({ near: { type: 'min_subtotal', target: g.min_subtotal, remaining: g.min_subtotal - sub } }, base));
         } else {
-          var ok = g.required.some(function (r) { return qtyOf(lines, r.product_id) >= r.qty; });
+          var ok = g.match_mode === 'any'
+            ? g.required_items.some(function (r) { return reqQty(lines, r) >= r.min_qty; })
+            : g.required_items.every(function (r) { return reqQty(lines, r) >= r.min_qty; });
           if (ok) eligible.push(base);
-          else near.push(Object.assign({ near: { type: 'required_products', match_mode: 'any', missing: g.required.map(function (r) { return { product_id: r.product_id, title: byId(r.product_id).title, need: r.qty - qtyOf(lines, r.product_id) }; }) } }, base));
+          else near.push(Object.assign({ near: { type: 'required_items', match_mode: g.match_mode || 'all', missing: g.required_items.map(function (r) {
+            var have = reqQty(lines, r);
+            return { product_id: r.product_id, title: byId(r.product_id).title, variant_key: r.variant_key || '', min_qty: r.min_qty, have: have, need: Math.max(0, r.min_qty - have) };
+          }).filter(function (r) { return r.need > 0; }) } }, base));
         }
       });
       return { sub: sub, eligible: eligible, near: near };
     }
     function evalPromos(lines) {
-      var eligible = [], near = [], cp1 = PROMOS[0], cp2 = PROMOS[1];
+      var eligible = [], near = [], cp1 = PROMOS[0], cp2 = PROMOS[1], cp3 = PROMOS[2];
       var q = qtyOf(lines, 'demo-p02'), cp1ok = q >= 3;
+      var cp3ok = cp3.condition.required_items.every(function (r) { return reqQty(lines, r) >= r.min_qty; });
       var out = lines.map(function (l) {
         var fin = l.direct, promo = l.p.promotion || null;
         if (cp1ok && l.p.id === 'demo-p02') { var c = Math.max(0, l.base - cp1.discount_value); if (c < fin) { fin = c; promo = cp1; } }
+        if (cp3ok && l.p.id === 'demo-p01' && l.vk === cp3.target.items[0].variant_key) {
+          var mixedPrice = Math.max(0, l.base - cp3.discount_value);
+          if (mixedPrice < fin) { fin = mixedPrice; promo = cp3; }
+        }
         return { product_id: l.p.id, variant_key: l.vk, unit_base_price: l.base, unit_final_price: fin, promotion: promo ? { promotion_id: promo.promotion_id, name: promo.name, discount_type: promo.discount_type, discount_value: promo.discount_value } : null, qty: l.qty };
       });
-      var pick = function (p) { return { promotion_id: p.promotion_id, name: p.name, discount_type: p.discount_type, discount_value: p.discount_value, discount_scope: p.discount_scope, condition: p.condition, target: p.target, ends_at: p.ends_at || '', no_end_date: !!p.no_end_date }; };
+      var pick = function (p) { return { promotion_id: p.promotion_id, name: p.name, discount_type: p.discount_type, discount_value: p.discount_value, discount_scope: p.discount_scope, condition_type: p.condition.condition_type, condition: p.condition, target: p.target, ends_at: p.ends_at || '', no_end_date: !!p.no_end_date }; };
       if (cp1ok) eligible.push(Object.assign(pick(cp1), { applied: true }));
-      else near.push(Object.assign(pick(cp1), { near: { match_mode: 'all', missing: [{ product_id: 'demo-p02', title: cp1.target.items[0].title, need: 3 - q }] } }));
+      else near.push(Object.assign(pick(cp1), { near: { type: 'required_items', match_mode: 'all', missing: [{ product_id: 'demo-p02', title: cp1.target.items[0].title, variant_key: '', min_qty: 3, have: q, need: 3 - q }] } }));
+      if (cp3ok) eligible.push(Object.assign(pick(cp3), { applied: true }));
+      else near.push(Object.assign(pick(cp3), { near: { type: 'required_items', match_mode: 'all', missing: cp3.condition.required_items.map(function (r) {
+        var have = reqQty(lines, r);
+        return { product_id: r.product_id, title: r.title, variant_key: r.variant_key, min_qty: r.min_qty, have: have, need: Math.max(0, r.min_qty - have) };
+      }).filter(function (r) { return r.need > 0; }) } }));
       var sub = out.reduce(function (a, l) { return a + l.unit_final_price * l.qty; }, 0), od = null;
       if (sub >= cp2.condition.min_subtotal) { eligible.push(Object.assign(pick(cp2), { applied: true })); od = { promotion_id: cp2.promotion_id, name: cp2.name, discount_type: 'percent', discount_value: 10, amount: Math.round(sub * .1) }; }
       else near.push(Object.assign(pick(cp2), { near: { type: 'min_subtotal', target: cp2.condition.min_subtotal, remaining: cp2.condition.min_subtotal - sub } }));
@@ -2524,7 +2552,7 @@
       logPageViewRpc: function () { return { ok: true }; },
       getActiveGiftCampaignsRpc: function () {
         return { ok: true, campaigns: GIFTS.map(function (g) {
-          return { rule_id: g.rule_id, name: g.name, description: g.description, condition_summary: g.condition_summary, condition_details: condDetails(g), status: g.status,
+          return { rule_id: g.rule_id, name: g.name, description: g.description, condition_type: g.condition_type, match_mode: g.match_mode || 'all', condition_summary: g.condition_summary, condition_details: condDetails(g), status: g.status,
             starts_at: g.starts_at || '', ends_at: g.ends_at || '', no_end_date: !!g.no_end_date, gift_qty: g.gift.qty, gift_item: g.gift };
         }) };
       },
@@ -5024,7 +5052,7 @@
             ? '<img data-gift-cond-img data-drive-id="' + escHtml(d.image_drive_file_id || '') + '" data-url="' + escHtml(d.image_url || '') + '" style="display:none">'
             : '<i class="bi bi-box-seam img-fallback"></i>')
           + '</div>'
-          + '<div class="gift-condition-text">' + escHtml(label) + '</div>'
+          + '<div class="gift-condition-text">' + escHtml(label) + (d.type === 'product' ? _promoAnyOptionHtml(d) : '') + '</div>'
           + (qty > 1 ? '<div class="gift-condition-qty">×' + escHtml(qty) + '</div>' : '')
           + '</div>';
       }).join('') + '</div>';
@@ -5856,24 +5884,6 @@
       }
       return item && item.condition_summary ? item.condition_summary : '';
     }
-    function _cartGiftNearMessage(n) {
-      var esc = escHtml;
-      var gift = (n && n.gift) ? n.gift : {};
-      var joinWord = (n.near && n.near.match_mode === 'any') ? ' หรือ ' : ', ';
-      if (n.near && n.near.type === 'min_subtotal') {
-        return 'ซื้อเพิ่มอีก <b>' + money(n.near.remaining) + '</b> เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b> ฟรี';
-      }
-      if (n.near && n.near.type === 'required_products') {
-        var miss = (n.near.missing || []).map(function(m){ return '<b>' + esc(m.title) + '</b> เพิ่มอีก ' + Number(m.need || 0) + ' ชิ้น'; }).join(joinWord);
-        return 'ซื้อ ' + miss + ' เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b>';
-      }
-      if (n.near && n.near.type === 'required_variants') {
-        var missV = (n.near.missing || []).map(function(m){ return '<b>' + esc(m.title) + (m.variant_key ? ' ('+esc(m.variant_key)+')' : '') + '</b> เพิ่มอีก ' + Number(m.need || 0) + ' ชิ้น'; }).join(joinWord);
-        return 'ซื้อ ' + missV + ' เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b>';
-      }
-      var condition = _cartGiftConditionText(n);
-      return esc(condition || '') + ' เพื่อรับ <b>' + esc(gift.name || 'ของแถม') + '</b>';
-    }
     function _cartGiftProgressHtml(item, done) {
       var pct = done ? 100 : 0;
       var label = done ? 'ครบเงื่อนไขแล้ว' : 'กำลังสะสมสิทธิ์';
@@ -5883,8 +5893,8 @@
         var remaining = Math.max(0, Number(nearInfo.remaining || 0));
         pct = Math.max(0, Math.min(100, ((target - remaining) / target) * 100));
         label = remaining > 0 ? ('อีก ' + money(remaining) + ' จะครบ') : 'ใกล้ครบเงื่อนไข';
-      } else if (!done && Array.isArray(item && item.condition_details) && Array.isArray(nearInfo.missing)) {
-        var totalReq = item.condition_details.reduce(function(sum, d) { return sum + Number(d.qty || 1); }, 0);
+      } else if (!done && _nearIsItems(nearInfo) && Array.isArray(item && item.condition_details) && Array.isArray(nearInfo.missing)) {
+        var totalReq = item.condition_details.filter(function(d){ return d.type !== 'subtotal'; }).reduce(function(sum, d) { return sum + Number(d.qty || 1); }, 0);
         var missing = nearInfo.missing.reduce(function(sum, m) { return sum + Number(m.need || 0); }, 0);
         pct = totalReq > 0 ? Math.max(0, Math.min(100, ((totalReq - missing) / totalReq) * 100)) : 0;
         label = missing > 0 ? ('เหลืออีก ' + missing + ' ชิ้น') : 'ใกล้ครบเงื่อนไข';
@@ -5919,6 +5929,7 @@
     }
     function _giftConditionDetailForMissing(item, missing) {
       var details = Array.isArray(item && item.condition_details) ? item.condition_details : [];
+      missing = missing || {};
       return details.find(function(detail) {
         return String(detail.product_id || '') === String(missing.product_id || '')
           && String(detail.variant_key || '') === String(missing.variant_key || '');
@@ -5940,7 +5951,7 @@
       }
 
       var cards = [];
-      if (isNear && Array.isArray(nearInfo.missing)) {
+      if (isNear && _nearIsItems(nearInfo) && Array.isArray(nearInfo.missing)) {
         cards = nearInfo.missing.map(function(missing) {
           var detail = _giftConditionDetailForMissing(item, missing);
           return _promoProductCardHtml(detail, 'เพิ่มอีก ' + Number(missing.need || 0) + ' ชิ้น');
@@ -6248,6 +6259,28 @@
         return { name: part.slice(0, eq), value: part.slice(eq + 1) };
       }).filter(Boolean);
     }
+    function _promoReqItems(cond) {
+      cond = cond || {};
+      if (Array.isArray(cond.required_items)) return cond.required_items;
+      return cond.condition_type === 'required_variants'
+        ? (cond.required_variants || []) : (cond.required_products || []);
+    }
+    function _nearIsItems(near) {
+      return near && (near.type === 'required_items' || near.type === 'required_products' || near.type === 'required_variants');
+    }
+    function _promoTargetItems(target) {
+      if (Array.isArray(target.items)) return target.items;
+      return target.product_id ? [target] : [];
+    }
+    function _promoAnyOptionHtml(item) {
+      if (item && !item.variant_key) {
+        var product = _findProductById(item.product_id);
+        if (product && Array.isArray(product.variants) && product.variants.length) {
+          return '<span class="text-muted small"> ทุกตัวเลือก</span>';
+        }
+      }
+      return '';
+    }
     function _promoVariantHtml(variantKey) {
       var pairs = _promoVariantPairs(variantKey);
       if (!pairs.length) return '';
@@ -6264,6 +6297,7 @@
         + '<div class="cart-promo-product-main">'
         + '<div class="cart-promo-product-name">' + escHtml(item.title || 'สินค้า') + '</div>'
         + _promoVariantHtml(item.variant_key)
+        + _promoAnyOptionHtml(item)
         + '</div>'
         + (qtyLabel ? '<span class="cart-promo-qty">' + escHtml(qtyLabel) + '</span>' : '')
         + '</div>';
@@ -6276,8 +6310,7 @@
           + '<div class="cart-promo-message">ซื้อสินค้ารวมอย่างน้อย <b>' + money(Number(cond.min_subtotal || 0)) + '</b></div>'
           + '</div>';
       }
-      var items = cond.condition_type === 'required_variants'
-        ? (cond.required_variants || []) : (cond.required_products || []);
+      var items = _promoReqItems(cond);
       var title = cond.match_mode === 'any'
         ? 'ซื้อสินค้าอย่างใดอย่างหนึ่งต่อไปนี้ให้ครบ'
         : 'ซื้อสินค้าต่อไปนี้ให้ครบทุกอย่าง';
@@ -6295,7 +6328,7 @@
           + '<div class="cart-promo-message">ซื้อเพิ่มอีก <b>' + money(Number(near.remaining || 0)) + '</b></div>'
           + '</div>';
       }
-      var missing = near.missing || [];
+      var missing = _nearIsItems(near) ? (near.missing || []) : [];
       var title = near.match_mode === 'any'
         ? 'เพิ่มสินค้าอย่างใดอย่างหนึ่งต่อไปนี้'
         : 'เพิ่มสินค้าต่อไปนี้ให้ครบ';
@@ -6315,7 +6348,7 @@
           + '<div><div class="cart-promo-all-title">สินค้าทุกชิ้นในร้าน</div>'
           + '<div class="cart-promo-all-sub">คำนวณส่วนลดให้สินค้าที่อยู่ในตะกร้าทุกชิ้น</div></div></div></div>';
       }
-      var items = target.items || [];
+      var items = _promoTargetItems(target);
       return '<div class="cart-promo-panel">'
         + '<div class="cart-promo-panel-title"><i class="bi bi-bag-check"></i>' + panelTitle + '</div>'
         + '<div class="cart-promo-products is-target">' + items.map(function(targetItem){
@@ -6352,10 +6385,9 @@
         var remaining = Math.max(0, Number(near.remaining || 0));
         pct = Math.max(0, Math.min(100, ((target - remaining) / target) * 100));
         label = remaining > 0 ? ('อีก ' + money(remaining) + ' จะครบ') : 'ใกล้ครบเงื่อนไข';
-      } else if (!done && Array.isArray(near.missing)) {
+      } else if (!done && _nearIsItems(near) && Array.isArray(near.missing)) {
         var cond = item && item.condition ? item.condition : {};
-        var requirements = cond.condition_type === 'required_variants'
-          ? (cond.required_variants || []) : (cond.required_products || []);
+        var requirements = _promoReqItems(cond);
         var missingMap = Object.create(null);
         near.missing.forEach(function(m){
           missingMap[String(m.product_id || '') + '|' + String(m.variant_key || '')] = Math.max(0, Number(m.need || 0));
