@@ -57,7 +57,10 @@ const BACKEND_FUNCTIONS = [
   '_normalizeSchedule_',
   '_validateScheduleWindow_',
   'listPromotionsRpc',
-  'getPromotionRpc'
+  'getPromotionRpc',
+  '_itemRefsNearMiss_',
+  '_promoTargetDescriptor_',
+  '_promoConditionDescriptor_'
 ];
 
 const products = [
@@ -756,6 +759,101 @@ r.test('list and get RPCs decorate without mutating stored promotions', () => {
   assert.strictEqual(list.promotions[0].validation_warnings.length, 1);
   assert.deepStrictEqual(plain(one.promotion.validation_warnings), plain(list.promotions[0].validation_warnings));
   assert.strictEqual(JSON.stringify(rpcPromos), before);
+});
+
+/* ---------------------------------------------------------------- 19 */
+r.section('19. unified item near-miss details');
+
+r.test('whole-product refs sum variants and duplicate lines; keyed refs count only their key', () => {
+  const cart = [
+    line('P1', VK_S_BLACK, 1), line('P1', VK_M_BLACK, 1),
+    line('P1', VK_S_BLACK, 1), line('P2', '', 1)
+  ];
+  const refs = [
+    { product_id: 'P1', variant_key: '', min_qty: 5 },
+    { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 3 },
+    { product_id: 'P9', variant_key: '' },
+    { product_id: 'P2', variant_key: '', min_qty: 1 }
+  ];
+  assert.deepStrictEqual(plain(be._itemRefsNearMiss_(refs, 'any', cart, giftContext.productMap)), {
+    type: 'required_items', match_mode: 'any', missing: [
+      { product_id: 'P1', title: products[0].title, variant_key: '', need: 2, have: 3, min_qty: 5 },
+      { product_id: 'P1', title: products[0].title, variant_key: VK_S_BLACK, need: 1, have: 2, min_qty: 3 },
+      { product_id: 'P9', title: 'P9', variant_key: '', need: 1, have: 0, min_qty: 1 }
+    ]
+  });
+});
+r.test('returns null when every reference is met', () => {
+  assert.strictEqual(be._itemRefsNearMiss_([
+    { product_id: 'P1', variant_key: '', min_qty: 3 },
+    { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }
+  ], 'all', [line('P1', VK_S_BLACK, 2), line('P1', VK_M_BLACK, 1)], giftContext.productMap), null);
+});
+
+/* ---------------------------------------------------------------- 20 */
+r.section('20. public promotion target descriptors');
+
+r.test('legacy product, legacy variant, and items targets use unified item shape', () => {
+  const map = giftContext.productMap;
+  assert.deepStrictEqual(plain(be._promoTargetDescriptor_({
+    target_type: 'product', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }]
+  }, map)), { target_type: 'items', items: [
+    { product_id: 'P1', title: products[0].title, variant_key: '' }
+  ] });
+  assert.deepStrictEqual(plain(be._promoTargetDescriptor_({
+    target_type: 'variant', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }]
+  }, map)), { target_type: 'items', items: [
+    { product_id: 'P1', title: products[0].title, variant_key: VK_S_BLACK }
+  ] });
+  assert.deepStrictEqual(plain(be._promoTargetDescriptor_({
+    target_type: 'items', target: [{ product_id: 'P2' }, { product_id: 'P9', variant_key: VK_S_BROWN }]
+  }, map)), { target_type: 'items', items: [
+    { product_id: 'P2', title: products[1].title, variant_key: '' },
+    { product_id: 'P9', title: 'P9', variant_key: VK_S_BROWN }
+  ] });
+});
+r.test('all and unknown targets keep empty item lists', () => {
+  assert.deepStrictEqual(plain(be._promoTargetDescriptor_({ target_type: 'all', target: [] }, {})),
+    { target_type: 'all', items: [] });
+  assert.deepStrictEqual(plain(be._promoTargetDescriptor_({ target_type: 'other', target: [] }, {})),
+    { target_type: 'other', items: [] });
+});
+
+/* ---------------------------------------------------------------- 21 */
+r.section('21. public promotion condition descriptors');
+
+r.test('legacy required_products and required_variants use required_items', () => {
+  const map = giftContext.productMap;
+  assert.deepStrictEqual(plain(be._promoConditionDescriptor_({
+    condition_type: 'required_products', condition_json: {
+      match_mode: 'any', required_products: [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: '3' }]
+    }
+  }, map)), { condition_type: 'required_items', match_mode: 'any', required_items: [
+    { product_id: 'P1', title: products[0].title, variant_key: '', min_qty: 3 }
+  ] });
+  assert.deepStrictEqual(plain(be._promoConditionDescriptor_({
+    condition_type: 'required_variants', condition_json: {
+      required_variants: [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }]
+    }
+  }, map)), { condition_type: 'required_items', match_mode: 'all', required_items: [
+    { product_id: 'P1', title: products[0].title, variant_key: VK_S_BLACK, min_qty: 2 }
+  ] });
+});
+r.test('required_items defaults quantity and resolves missing product titles', () => {
+  assert.deepStrictEqual(plain(be._promoConditionDescriptor_({
+    condition_type: 'required_items', condition_json: {
+      match_mode: 'any', required_items: [{ product_id: 'P9', variant_key: VK_S_BROWN }]
+    }
+  }, giftContext.productMap)), { condition_type: 'required_items', match_mode: 'any', required_items: [
+    { product_id: 'P9', title: 'P9', variant_key: VK_S_BROWN, min_qty: 1 }
+  ] });
+});
+r.test('min_subtotal and unknown conditions preserve their public contract', () => {
+  assert.deepStrictEqual(plain(be._promoConditionDescriptor_({
+    condition_type: 'min_subtotal', condition_json: { min_subtotal: '350' }
+  }, {})), { condition_type: 'min_subtotal', min_subtotal: 350 });
+  assert.deepStrictEqual(plain(be._promoConditionDescriptor_({ condition_type: 'other', condition_json: {} }, {})),
+    { condition_type: 'other' });
 });
 
 r.done();

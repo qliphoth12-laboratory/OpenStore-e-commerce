@@ -9679,6 +9679,26 @@ function getActiveGiftCampaignsRpc() {
   } catch(err) { return { ok:false, error:String(err), campaigns: [] }; }
 }
 
+function _itemRefsNearMiss_(refs, matchMode, ctxItems, prodMap) {
+  var missing = [];
+  var entries = Array.isArray(refs) ? refs : [];
+  for (var i = 0; i < entries.length; i++) {
+    var ref = entries[i];
+    var productId = String(ref.product_id);
+    var variantKey = String(ref.variant_key || '');
+    var minQty = Number(ref.min_qty || 1);
+    var have = _itemRefQty_(ref, ctxItems);
+    if (have < minQty) {
+      var product = prodMap[productId];
+      missing.push({
+        product_id: productId, title: product ? product.title : productId,
+        variant_key: variantKey, need: minQty - have, have: have, min_qty: minQty
+      });
+    }
+  }
+  return missing.length ? { type: 'required_items', match_mode: matchMode === 'any' ? 'any' : 'all', missing: missing } : null;
+}
+
 // Public — preview gift eligibility for a given cart payload.
 // Reuses backend pricing + gift-rule evaluation. Read-only; never writes.
 // Payload shape mirrors submitOrderRpc.items: [{ product_id, qty, selected_variants }]
@@ -9747,11 +9767,12 @@ function previewGiftEligibilityRpc(cartPayload) {
         stock: gift.stock
       };
       var ruleMatchMode = (rule.condition_json || {}).match_mode === 'any' ? 'any' : 'all';
+      var normalizedCondition = _legacyConditionToItems_(rule.condition_type, rule.condition_json);
       if (matched) {
         eligible.push({
           rule_id: rule.rule_id, rule_name: rule.name,
           starts_at: rule.starts_at || '', ends_at: rule.ends_at || '', no_end_date: !!rule.no_end_date,
-          condition_type: rule.condition_type,
+          condition_type: normalizedCondition.condition_type,
           match_mode: ruleMatchMode,
           condition_summary: formatGiftConditionSummary_(rule),
           condition_details: formatGiftConditionDetails_(rule, prodMap),
@@ -9766,49 +9787,13 @@ function previewGiftEligibilityRpc(cartPayload) {
           if (diff > 0 && minSub > 0) {
             nearInfo = { type: 'min_subtotal', remaining: diff, target: minSub };
           }
-        } else if (rule.condition_type === 'required_products') {
-          var req = (rule.condition_json||{}).required_products || [];
-          var missing = [];
-          for (var rp = 0; rp < req.length; rp++) {
-            var rq = req[rp];
-            var minQ = Number(rq.min_qty || 1);
-            var have = 0;
-            for (var ci = 0; ci < ctxItems.length; ci++) {
-              if (String(ctxItems[ci].product_id) === String(rq.product_id)) have += ctxItems[ci].qty;
-            }
-            if (have < minQ) {
-              var prodForLabel = prodMap[String(rq.product_id)];
-              missing.push({ product_id: String(rq.product_id), title: prodForLabel ? prodForLabel.title : String(rq.product_id), need: minQ - have });
-            }
-          }
-          if (missing.length) nearInfo = { type: 'required_products', missing: missing, match_mode: ruleMatchMode };
-        } else if (rule.condition_type === 'required_variants') {
-          var reqV = (rule.condition_json||{}).required_variants || [];
-          var missingV = [];
-          for (var rv = 0; rv < reqV.length; rv++) {
-            var rqv = reqV[rv];
-            var minQv = Number(rqv.min_qty || 1);
-            var haveV = 0;
-            for (var cj = 0; cj < ctxItems.length; cj++) {
-              if (String(ctxItems[cj].product_id) === String(rqv.product_id)
-                  && String(ctxItems[cj].variant_key||'') === String(rqv.variant_key||'')) haveV += ctxItems[cj].qty;
-            }
-            if (haveV < minQv) {
-              var prodVLbl = prodMap[String(rqv.product_id)];
-              missingV.push({
-                product_id: String(rqv.product_id),
-                title: prodVLbl ? prodVLbl.title : String(rqv.product_id),
-                variant_key: String(rqv.variant_key||''),
-                need: minQv - haveV
-              });
-            }
-          }
-          if (missingV.length) nearInfo = { type: 'required_variants', missing: missingV, match_mode: ruleMatchMode };
+        } else if (normalizedCondition.condition_type === 'required_items') {
+          nearInfo = _itemRefsNearMiss_(normalizedCondition.condition_json.required_items, ruleMatchMode, ctxItems, prodMap);
         }
         near.push({
           rule_id: rule.rule_id, rule_name: rule.name,
           starts_at: rule.starts_at || '', ends_at: rule.ends_at || '', no_end_date: !!rule.no_end_date,
-          condition_type: rule.condition_type,
+          condition_type: normalizedCondition.condition_type,
           match_mode: ruleMatchMode,
           gift: giftSummary,
           condition_summary: formatGiftConditionSummary_(rule),
@@ -9826,37 +9811,29 @@ function previewGiftEligibilityRpc(cartPayload) {
 // Describe what a promotion's discount target covers (what RECEIVES the discount),
 // resolving product titles from the snapshot map.
 function _promoTargetDescriptor_(promo, prodMap) {
-  var t = promo.target_type;
-  if (t === 'all') return { target_type: 'all', items: [] };
-  var arr = Array.isArray(promo.target) ? promo.target : [];
-  var items = arr.map(function(x){
+  var normalized = _legacyTargetToItems_(promo.target_type, promo.target);
+  if (normalized.target_type !== 'items') return { target_type: normalized.target_type, items: [] };
+  var items = normalized.target.map(function(x){
     var pr = prodMap[String(x.product_id)];
     return { product_id: String(x.product_id), title: pr ? pr.title : String(x.product_id), variant_key: String(x.variant_key || '') };
   });
-  return { target_type: t, items: items };
+  return { target_type: 'items', items: items };
 }
 
 // Describe a conditional promotion's qualifying condition (what the customer must BUY).
 function _promoConditionDescriptor_(promo, prodMap) {
-  var ct = promo.condition_type;
-  var cj = promo.condition_json || {};
+  var normalized = _legacyConditionToItems_(promo.condition_type, promo.condition_json);
+  var ct = normalized.condition_type;
+  var cj = normalized.condition_json;
   if (ct === 'min_subtotal') {
     return { condition_type: 'min_subtotal', min_subtotal: Number(cj.min_subtotal || 0) };
   }
-  var mm = (cj.match_mode === 'any') ? 'any' : 'all';
-  if (ct === 'required_products') {
-    var rp = (cj.required_products || []).map(function(r){
-      var pr = prodMap[String(r.product_id)];
-      return { product_id: String(r.product_id), title: pr ? pr.title : String(r.product_id), min_qty: Number(r.min_qty || 1) };
-    });
-    return { condition_type: 'required_products', match_mode: mm, required_products: rp };
-  }
-  if (ct === 'required_variants') {
-    var rv = (cj.required_variants || []).map(function(r){
+  if (ct === 'required_items') {
+    var items = cj.required_items.map(function(r){
       var pr = prodMap[String(r.product_id)];
       return { product_id: String(r.product_id), title: pr ? pr.title : String(r.product_id), variant_key: String(r.variant_key || ''), min_qty: Number(r.min_qty || 1) };
     });
-    return { condition_type: 'required_variants', match_mode: mm, required_variants: rv };
+    return { condition_type: 'required_items', match_mode: cj.match_mode, required_items: items };
   }
   return { condition_type: ct || '' };
 }
@@ -9927,12 +9904,13 @@ function previewPromotionEligibilityRpc(cartPayload) {
       if (!_promoIsActive_(promo, now)) continue;
       var cj = promo.condition_json || {};
       var mm = (cj.match_mode === 'any') ? 'any' : 'all';
+      var normalizedCondition = _legacyConditionToItems_(promo.condition_type, promo.condition_json);
       var base = {
         promotion_id: promo.promotion_id, name: promo.name,
         starts_at: promo.starts_at || '', ends_at: promo.ends_at || '', no_end_date: !!promo.no_end_date,
         discount_type: promo.discount_type, discount_value: promo.discount_value,
         discount_scope: promo.discount_scope || 'item',
-        condition_type: promo.condition_type, match_mode: mm,
+        condition_type: normalizedCondition.condition_type, match_mode: mm,
         condition: _promoConditionDescriptor_(promo, prodMap),
         target: _promoTargetDescriptor_(promo, prodMap)
       };
@@ -9969,35 +9947,8 @@ function previewPromotionEligibilityRpc(cartPayload) {
           var minSub = Number(cj.min_subtotal || 0);
           var diff = Math.max(0, minSub - subtotalAfterDirect);
           if (diff > 0 && minSub > 0) nearInfo = { type: 'min_subtotal', remaining: diff, target: minSub };
-        } else if (promo.condition_type === 'required_products') {
-          var reqP = cj.required_products || [];
-          var missP = [];
-          for (var rp2 = 0; rp2 < reqP.length; rp2++) {
-            var rqp = reqP[rp2]; var minQ = Number(rqp.min_qty || 1); var have = 0;
-            for (var ci = 0; ci < ctx.items.length; ci++) {
-              if (String(ctx.items[ci].product_id) === String(rqp.product_id)) have += ctx.items[ci].qty;
-            }
-            if (have < minQ) {
-              var plabel = prodMap[String(rqp.product_id)];
-              missP.push({ product_id: String(rqp.product_id), title: plabel ? plabel.title : String(rqp.product_id), need: minQ - have });
-            }
-          }
-          if (missP.length) nearInfo = { type: 'required_products', missing: missP, match_mode: mm };
-        } else if (promo.condition_type === 'required_variants') {
-          var reqV = cj.required_variants || [];
-          var missV = [];
-          for (var rv2 = 0; rv2 < reqV.length; rv2++) {
-            var rqv = reqV[rv2]; var minQv = Number(rqv.min_qty || 1); var haveV = 0;
-            for (var cj2 = 0; cj2 < ctx.items.length; cj2++) {
-              if (String(ctx.items[cj2].product_id) === String(rqv.product_id)
-                  && String(ctx.items[cj2].variant_key || '') === String(rqv.variant_key || '')) haveV += ctx.items[cj2].qty;
-            }
-            if (haveV < minQv) {
-              var vlabel = prodMap[String(rqv.product_id)];
-              missV.push({ product_id: String(rqv.product_id), title: vlabel ? vlabel.title : String(rqv.product_id), variant_key: String(rqv.variant_key || ''), need: minQv - haveV });
-            }
-          }
-          if (missV.length) nearInfo = { type: 'required_variants', missing: missV, match_mode: mm };
+        } else if (normalizedCondition.condition_type === 'required_items') {
+          nearInfo = _itemRefsNearMiss_(normalizedCondition.condition_json.required_items, mm, ctx.items, prodMap);
         }
         base.near = nearInfo;
         near.push(base);
