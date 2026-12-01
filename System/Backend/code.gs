@@ -4901,6 +4901,50 @@ function resolveBestPromotionForLine_(promos, productId, variantKey, basePrice, 
   return best ? { promo: best, pricing: bestPricing } : null;
 }
 
+function _variantKeyLabel_(key) {
+  if (!key) return '';
+  return String(key).split('|').map(function(part) {
+    var eq = part.indexOf('=');
+    return eq < 0 ? part : part.slice(eq + 1);
+  }).join(' / ');
+}
+
+function _validateItemRefs_(rawList, prodMap, opts) {
+  if (!Array.isArray(rawList) || !rawList.length) return { ok: false, error: opts.emptyMessage };
+  var refs = [];
+  var seen = {};
+  var whole = {};
+  var keyed = {};
+  for (var i = 0; i < rawList.length; i++) {
+    var ref = _normalizeItemRef_(rawList[i]);
+    if (!ref) return { ok: false, error: 'ข้อมูลสินค้าไม่ถูกต้อง' };
+    var prod = Object.prototype.hasOwnProperty.call(prodMap, ref.product_id) ? prodMap[ref.product_id] : null;
+    if (!prod) return { ok: false, error: 'ไม่พบสินค้าที่เลือก (รหัส ' + ref.product_id + ') อาจถูกลบไปแล้ว' };
+    var title = String(prod.title || ref.product_id);
+    var label = _variantKeyLabel_(ref.variant_key);
+    if (ref.variant_key && (!(prod.variants || []).length || enumerateVariantKeys_(prod).indexOf(ref.variant_key) < 0))
+      return { ok: false, error: 'ตัวเลือก "' + label + '" ของ "' + title + '" ไม่มีอยู่แล้ว กรุณาเลือกใหม่' };
+    var identity = ref.product_id + '\u0000' + ref.variant_key;
+    if (seen[identity])
+      return { ok: false, error: '"' + title + (ref.variant_key ? ' / ' + label : ' (ทุกตัวเลือก)') + '" ถูกเลือกซ้ำ' };
+    seen[identity] = true;
+    if (opts.forbidWholeAndVariantSameProduct) {
+      if (ref.variant_key) keyed[ref.product_id] = true;
+      else whole[ref.product_id] = true;
+      if (whole[ref.product_id] && keyed[ref.product_id])
+        return { ok: false, error: '"' + title + '" ถูกเลือกทั้งแบบทุกตัวเลือกและแบบเจาะจงตัวเลือก กรุณาเลือกอย่างใดอย่างหนึ่ง' };
+    }
+    var output = { product_id: ref.product_id, variant_key: ref.variant_key };
+    if (opts.withQty) {
+      if (!isFinite(ref.min_qty) || Math.floor(ref.min_qty) !== ref.min_qty || ref.min_qty < 1)
+        return { ok: false, error: 'จำนวนขั้นต่ำของ "' + title + '" ต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
+      output.min_qty = ref.min_qty;
+    }
+    refs.push(output);
+  }
+  return { ok: true, refs: refs };
+}
+
 function validatePromotionPayload_(payload, isUpdate) {
   var p = payload || {};
   if (!isUpdate || p.name !== undefined) {
@@ -4923,8 +4967,8 @@ function validatePromotionPayload_(payload, isUpdate) {
     p.discount_value = dv;
   }
   if (!isUpdate || p.target_type !== undefined) {
-    if (['all','product','variant'].indexOf(String(p.target_type)) < 0)
-      return { ok: false, error: 'target_type ต้องเป็น all/product/variant' };
+    if (['all','items','product','variant'].indexOf(String(p.target_type)) < 0)
+      return { ok: false, error: 'target_type ต้องเป็น all หรือ items' };
   }
   // Discount scope: 'item' (per-unit discount on targeted products — default/legacy) or
   // 'order_total' (a single deduction from the whole-order subtotal). Order-total is only
@@ -4948,27 +4992,24 @@ function validatePromotionPayload_(payload, isUpdate) {
     p.target_type = 'all';
     p.target = [];
   }
-  var targetArr = Array.isArray(p.target) ? p.target : [];
-  if (effScope !== 'order_total' && p.target_type !== 'all' && targetArr.length === 0)
-    return { ok: false, error: 'ต้องเลือก target อย่างน้อย 1 รายการ' };
-  // Validate target entries against snapshot (skipped for order-total, which forced 'all')
-  if (effScope !== 'order_total' && (p.target_type === 'product' || p.target_type === 'variant')) {
+  if (p.target_type === 'all') p.target = [];
+  if (effScope !== 'order_total' && p.target_type !== 'all') {
+    if (Array.isArray(p.target)) {
+      for (var rawTargetIndex = 0; rawTargetIndex < p.target.length; rawTargetIndex++) {
+        if (!_normalizeItemRef_(p.target[rawTargetIndex])) return { ok: false, error: 'ข้อมูลสินค้าไม่ถูกต้อง' };
+      }
+    }
+    var targetItems = _legacyTargetToItems_(p.target_type, p.target);
     var snap = getSnap_();
     var prodMap = {};
     snap.forEach(function(prod){ prodMap[String(prod.id)] = prod; });
-    for (var i = 0; i < targetArr.length; i++) {
-      var t = targetArr[i] || {};
-      var prod = prodMap[String(t.product_id)];
-      if (!prod) return { ok: false, error: 'สินค้าใน target ไม่พบ: ' + t.product_id };
-      if (p.target_type === 'variant') {
-        var vk = String(t.variant_key || '');
-        if (!vk) return { ok: false, error: 'variant target ต้องระบุ variant_key' };
-        // Build all valid variant_keys from this product's variants
-        var validKeys = enumerateVariantKeys_(prod);
-        if (validKeys.indexOf(vk) < 0)
-          return { ok: false, error: 'variant_key ไม่ตรงกับ variant ของสินค้า ' + prod.title + ': ' + vk };
-      }
-    }
+    var targetCheck = _validateItemRefs_(targetItems.target, prodMap, {
+      withQty: false, forbidWholeAndVariantSameProduct: true,
+      emptyMessage: 'กรุณาเลือกสินค้าที่ได้รับส่วนลดอย่างน้อย 1 รายการ'
+    });
+    if (!targetCheck.ok) return targetCheck;
+    p.target_type = 'items';
+    p.target = targetCheck.refs;
   }
   // Application mode + qualifying condition (mirrors gift-rule condition validation).
   // Direct (unconditional) mode is the default and forces an empty condition so legacy
@@ -4982,7 +5023,7 @@ function validatePromotionPayload_(payload, isUpdate) {
   // Resolve the effective mode for condition validation (merged payloads may omit it).
   var effMode = (p.application_mode !== undefined) ? p.application_mode : 'direct';
   if (effMode === 'conditional') {
-    if (['min_subtotal','required_products','required_variants'].indexOf(String(p.condition_type)) < 0)
+    if (['min_subtotal','required_items','required_products','required_variants'].indexOf(String(p.condition_type)) < 0)
       return { ok: false, error: 'ประเภทเงื่อนไขไม่ถูกต้อง' };
     var cj = p.condition_json || {};
     if (typeof cj === 'string') { try { cj = JSON.parse(cj); } catch(_) { cj = {}; } }
@@ -4991,57 +5032,25 @@ function validatePromotionPayload_(payload, isUpdate) {
       var minSub = Number(cj.min_subtotal);
       if (!isFinite(minSub) || minSub <= 0) return { ok: false, error: 'ต้องระบุยอดซื้อขั้นต่ำมากกว่า 0' };
       cj = { min_subtotal: minSub, calculation_base: 'after_discount_before_shipping' };
-    } else if (p.condition_type === 'required_products') {
-      if (!Array.isArray(cj.required_products) || !cj.required_products.length)
-        return { ok: false, error: 'ต้องเลือกสินค้าเงื่อนไขอย่างน้อย 1 รายการ' };
-      cj.match_mode = (cj.match_mode === 'any') ? 'any' : 'all';
-    } else if (p.condition_type === 'required_variants') {
-      if (!Array.isArray(cj.required_variants) || !cj.required_variants.length)
-        return { ok: false, error: 'ต้องเลือกตัวเลือกเงื่อนไขอย่างน้อย 1 รายการ' };
-      cj.match_mode = (cj.match_mode === 'any') ? 'any' : 'all';
-    }
-    // Validate condition entries against the product snapshot + reject duplicates.
-    if (p.condition_type === 'required_products' || p.condition_type === 'required_variants') {
+    } else {
+      var sourceKey = p.condition_type === 'required_products' ? 'required_products'
+        : p.condition_type === 'required_variants' ? 'required_variants' : 'required_items';
+      if (Array.isArray(cj[sourceKey])) {
+        for (var rawConditionIndex = 0; rawConditionIndex < cj[sourceKey].length; rawConditionIndex++) {
+          if (!_normalizeItemRef_(cj[sourceKey][rawConditionIndex])) return { ok: false, error: 'ข้อมูลสินค้าไม่ถูกต้อง' };
+        }
+      }
+      var conditionItems = _legacyConditionToItems_(p.condition_type, cj);
       var csnap = getSnap_();
       var cProdMap = {};
       csnap.forEach(function(prod){ cProdMap[String(prod.id)] = prod; });
-      if (p.condition_type === 'required_products') {
-        var seenCP = {};
-        var normReqP = [];
-        for (var cpi = 0; cpi < cj.required_products.length; cpi++) {
-          var rqp = cj.required_products[cpi] || {};
-          var cpid = String(rqp.product_id || '');
-          if (!cProdMap[cpid]) return { ok: false, error: 'สินค้าเงื่อนไขไม่พบ: ' + cpid };
-          if (seenCP[cpid]) return { ok: false, error: 'มีสินค้าเงื่อนไขซ้ำกัน' };
-          seenCP[cpid] = true;
-          var mq = Number(rqp.min_qty);
-          if (!isFinite(mq) || Math.floor(mq) !== mq || mq < 1)
-            return { ok: false, error: 'จำนวนขั้นต่ำของสินค้าเงื่อนไขต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
-          normReqP.push({ product_id: cpid, min_qty: mq });
-        }
-        cj.required_products = normReqP;
-      } else {
-        var seenCV = {};
-        var normReqV = [];
-        for (var cvi = 0; cvi < cj.required_variants.length; cvi++) {
-          var rqv = cj.required_variants[cvi] || {};
-          var cvpid = String(rqv.product_id || '');
-          var cvk = String(rqv.variant_key || '');
-          var cvProd = cProdMap[cvpid];
-          if (!cvProd) return { ok: false, error: 'สินค้าเงื่อนไขไม่พบ: ' + cvpid };
-          if (!cvk) return { ok: false, error: 'เงื่อนไขตัวเลือกต้องระบุ variant_key' };
-          if (enumerateVariantKeys_(cvProd).indexOf(cvk) < 0)
-            return { ok: false, error: 'variant_key เงื่อนไขไม่ตรงกับสินค้า ' + cvProd.title + ': ' + cvk };
-          var cvKey = cvpid + '|' + cvk;
-          if (seenCV[cvKey]) return { ok: false, error: 'มีตัวเลือกเงื่อนไขซ้ำกัน' };
-          seenCV[cvKey] = true;
-          var mqv = Number(rqv.min_qty);
-          if (!isFinite(mqv) || Math.floor(mqv) !== mqv || mqv < 1)
-            return { ok: false, error: 'จำนวนขั้นต่ำของตัวเลือกเงื่อนไขต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
-          normReqV.push({ product_id: cvpid, variant_key: cvk, min_qty: mqv });
-        }
-        cj.required_variants = normReqV;
-      }
+      var conditionCheck = _validateItemRefs_(conditionItems.condition_json.required_items, cProdMap, {
+        withQty: true, forbidWholeAndVariantSameProduct: false,
+        emptyMessage: 'กรุณาเลือกสินค้าเงื่อนไขอย่างน้อย 1 รายการ'
+      });
+      if (!conditionCheck.ok) return conditionCheck;
+      p.condition_type = 'required_items';
+      cj = { match_mode: conditionItems.condition_json.match_mode, required_items: conditionCheck.refs };
     }
     p.condition_json = cj;
   } else if (effMode === 'direct') {
@@ -5392,14 +5401,38 @@ function publicPromoSummary_(p) {
 
 /* ---------- Promotion RPCs ---------- */
 
+function _promotionStaleRefs_(promo, prodMap) {
+  var warnings = [];
+  var target = _legacyTargetToItems_(promo.target_type, promo.target);
+  var condition = _legacyConditionToItems_(promo.condition_type, promo.condition_json);
+  var groups = [
+    { refs: target.target, kind: 'สินค้าเป้าหมาย' },
+    { refs: condition.condition_json.required_items || [], kind: 'สินค้าเงื่อนไข' }
+  ];
+  for (var g = 0; g < groups.length; g++) {
+    for (var i = 0; i < groups[g].refs.length; i++) {
+      var ref = groups[g].refs[i];
+      var prod = Object.prototype.hasOwnProperty.call(prodMap, ref.product_id) ? prodMap[ref.product_id] : null;
+      if (!prod) {
+        warnings.push(groups[g].kind + ' รหัส ' + ref.product_id + ' ไม่มีอยู่แล้ว');
+      } else if (ref.variant_key && (!(prod.variants || []).length || enumerateVariantKeys_(prod).indexOf(ref.variant_key) < 0)) {
+        warnings.push('ตัวเลือก "' + _variantKeyLabel_(ref.variant_key) + '" ของ "' + String(prod.title || ref.product_id) + '" ใน' + groups[g].kind + ' ไม่มีอยู่แล้ว');
+      }
+    }
+  }
+  return warnings;
+}
+
 function listPromotionsRpc(token, opts) {
   if (!requireAdmin_(token)) return { ok: false, error: 'AUTH_REQUIRED' };
   try {
     var promos = listPromotionsFromSheet_(false);
+    var prodMap = {};
+    getSnap_().forEach(function(prod){ prodMap[String(prod.id)] = prod; });
     var now = new Date();
     var withStatus = promos.map(function(p){
       var statusInput = { enabled: p.enabled ? 'TRUE' : 'FALSE', starts_at: p.starts_at, ends_at: p.ends_at, no_end_date: p.no_end_date, deleted_at: p.deleted_at };
-      return Object.assign({}, p, { status: getPromotionStatus_(statusInput, now) });
+      return Object.assign({}, p, { status: getPromotionStatus_(statusInput, now), validation_warnings: _promotionStaleRefs_(p, prodMap) });
     });
     var q = opts && opts.q ? String(opts.q).toLowerCase() : '';
     var statusFilter = opts && opts.status ? String(opts.status) : 'all';
@@ -5421,7 +5454,9 @@ function getPromotionRpc(token, promotionId) {
     var promos = listPromotionsFromSheet_(false);
     var match = promos.filter(function(p){ return String(p.promotion_id) === String(promotionId); })[0];
     if (!match) return { ok: false, error: 'ไม่พบโปรโมชั่น' };
-    return { ok: true, promotion: match };
+    var prodMap = {};
+    getSnap_().forEach(function(prod){ prodMap[String(prod.id)] = prod; });
+    return { ok: true, promotion: Object.assign({}, match, { validation_warnings: _promotionStaleRefs_(match, prodMap) }) };
   } catch(err) { return { ok: false, error: String(err) }; }
 }
 
@@ -8661,7 +8696,7 @@ function _giftRuleContractErrors_(rule, context) {
 
   var type = String((rule || {}).condition_type || '');
   var cj = (rule && rule.condition_json && typeof rule.condition_json === 'object') ? rule.condition_json : {};
-  if (['min_subtotal','required_products','required_variants'].indexOf(type) < 0) {
+  if (['min_subtotal','required_items','required_products','required_variants'].indexOf(type) < 0) {
     errors.push('GIFT_CONDITION_TYPE_INVALID');
   }
   if (!_giftIsPositiveInteger_((rule || {}).gift_qty)) errors.push('GIFT_QTY_MUST_BE_POSITIVE_INTEGER');
@@ -8697,6 +8732,27 @@ function _giftRuleContractErrors_(rule, context) {
         }
         if (seen[identity]) errors.push(type === 'required_products' ? 'REQUIRED_PRODUCT_DUPLICATE:' + identity : 'REQUIRED_VARIANT_DUPLICATE:' + identity);
         seen[identity] = true;
+      }
+    }
+  }
+  if (type === 'required_items') {
+    var itemRefs = cj.required_items;
+    if (!Array.isArray(itemRefs) || !itemRefs.length) {
+      errors.push('REQUIRED_ITEMS_EMPTY');
+    } else {
+      var seenItems = {};
+      for (var ri = 0; ri < itemRefs.length; ri++) {
+        var item = itemRefs[ri] || {};
+        var itemId = String(item.product_id || '');
+        var itemKey = String(item.variant_key || '');
+        var itemProd = ctx.productMap[itemId];
+        if (!_giftIsPositiveInteger_(item.min_qty)) errors.push('REQUIRED_ITEM_MIN_QTY_MUST_BE_POSITIVE_INTEGER:' + ri);
+        if (!itemProd) errors.push('REQUIRED_ITEM_PRODUCT_NOT_FOUND:' + itemId);
+        if (itemKey && itemProd && (!(itemProd.variants || []).length || enumerateVariantKeys_(itemProd).indexOf(itemKey) < 0))
+          errors.push('REQUIRED_ITEM_VARIANT_KEY_INVALID:' + itemId + ':' + itemKey);
+        var itemIdentity = itemId + '|' + itemKey;
+        if (seenItems[itemIdentity]) errors.push('REQUIRED_ITEM_DUPLICATE:' + itemIdentity);
+        seenItems[itemIdentity] = true;
       }
     }
   }
@@ -8785,6 +8841,12 @@ function formatGiftConditionSummary_(rule) {
       ? 'ซื้อรุ่น/ตัวเลือกที่กำหนดอย่างใดอย่างหนึ่ง (จาก ' + arr2.length + ' รายการ)'
       : 'ซื้อรุ่น/ตัวเลือกที่กำหนดครบ ' + arr2.length + ' รายการ';
   }
+  if (rule.condition_type === 'required_items') {
+    var arr3 = cj.required_items || [];
+    return cj.match_mode === 'any'
+      ? 'ซื้อสินค้าที่กำหนดอย่างใดอย่างหนึ่ง (จาก ' + arr3.length + ' รายการ)'
+      : 'ซื้อสินค้าที่กำหนดครบทั้ง ' + arr3.length + ' รายการ';
+  }
   return '';
 }
 
@@ -8837,6 +8899,23 @@ function formatGiftConditionDetails_(rule, prodMap) {
         image_url: media.image_url,
         image_drive_file_id: media.image_drive_file_id
       });
+    });
+  }
+
+  if (rule.condition_type === 'required_items') {
+    (cj.required_items || []).forEach(function(rq) {
+      var media = productMedia(rq.product_id);
+      var key = String(rq.variant_key || '');
+      var detail = {
+        type: key ? 'variant' : 'product',
+        product_id: String(rq.product_id || ''),
+        title: productTitle(rq.product_id),
+        qty: Number(rq.min_qty || 1),
+        image_url: media.image_url,
+        image_drive_file_id: media.image_drive_file_id
+      };
+      if (key) detail.variant_key = key;
+      out.push(detail);
     });
   }
 
@@ -9161,7 +9240,7 @@ function _validateGiftRulePayload_(p, isUpdate) {
     try { cj = JSON.parse(cj); } catch(_) { return { ok:false, error:'GIFT_CONDITION_JSON_INVALID' }; }
   }
   if (!cj || typeof cj !== 'object' || Array.isArray(cj)) cj = {};
-  if (p.condition_type === 'required_products' || p.condition_type === 'required_variants') {
+  if (p.condition_type === 'required_products' || p.condition_type === 'required_variants' || p.condition_type === 'required_items') {
     cj.match_mode = cj.match_mode === 'any' ? 'any' : 'all';
   }
   p.condition_json = cj;
@@ -9173,15 +9252,14 @@ function _validateGiftRulePayload_(p, isUpdate) {
   if (p.condition_type === 'min_subtotal') {
     p.condition_json.min_subtotal = Number(p.condition_json.min_subtotal);
   } else {
-    var refKey = p.condition_type === 'required_products' ? 'required_products' : 'required_variants';
-    p.condition_json[refKey] = p.condition_json[refKey].map(function(ref) {
-      var normalized = {
-        product_id: String(ref.product_id || ''),
-        min_qty: Number(ref.min_qty)
-      };
-      if (refKey === 'required_variants') normalized.variant_key = String(ref.variant_key || '');
-      return normalized;
-    });
+    var converted = _legacyConditionToItems_(p.condition_type, p.condition_json);
+    p.condition_type = 'required_items';
+    p.condition_json = {
+      match_mode: converted.condition_json.match_mode,
+      required_items: converted.condition_json.required_items.map(function(ref) {
+        return { product_id: ref.product_id, variant_key: ref.variant_key, min_qty: Number(ref.min_qty) };
+      })
+    };
   }
   if (!isUpdate || p.starts_at !== undefined || p.ends_at !== undefined || p.no_end_date !== undefined) {
     var sw = _normalizeSchedule_({ starts_at: p.starts_at, ends_at: p.ends_at, no_end_date: p.no_end_date });

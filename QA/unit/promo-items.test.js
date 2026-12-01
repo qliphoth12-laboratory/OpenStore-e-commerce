@@ -14,7 +14,7 @@
 
 const assert = require('assert');
 const { createRunner } = require('./lib/runner');
-const { loadBackend } = require('./lib/loadBackend');
+const { loadVariantBackend } = require('./lib/loadBackend');
 
 const BACKEND_FUNCTIONS = [
   'calcPromotionPrice_',
@@ -40,10 +40,40 @@ const BACKEND_FUNCTIONS = [
   '_itemRefsOverlap_',
   '_promoMatchRank_',
   '_itemRefsRequiredMet_',
-  'evaluateRequiredItemsGiftRule_'
+  'evaluateRequiredItemsGiftRule_',
+  '_variantKeyLabel_',
+  '_validateItemRefs_',
+  'validatePromotionPayload_',
+  '_promotionStaleRefs_',
+  '_giftIsPositiveInteger_',
+  '_giftIsValidStock_',
+  '_giftIsPositiveNumber_',
+  '_giftItemContractErrors_',
+  '_giftOperationalContext_',
+  '_giftRuleContractErrors_',
+  '_validateGiftRulePayload_',
+  'formatGiftConditionSummary_',
+  'formatGiftConditionDetails_',
+  '_normalizeSchedule_',
+  '_validateScheduleWindow_',
+  'listPromotionsRpc',
+  'getPromotionRpc'
 ];
 
-const be = loadBackend(BACKEND_FUNCTIONS);
+const products = [
+  { id: 'P1', title: 'เสื้อ', variants: [
+    { name: 'Color', options: [{ label: 'Black' }, { label: 'Brown' }] },
+    { name: 'Size', options: [{ label: 'S' }, { label: 'M' }] }
+  ] },
+  { id: 'P2', title: 'แก้ว', variants: [] }
+];
+let rpcPromos = [];
+const be = loadVariantBackend(BACKEND_FUNCTIONS, {
+  getSnap_: () => products,
+  listGiftItemsFromSheet_: () => [{ gift_id: 'G1', stock: 10 }],
+  requireAdmin_: () => ({ userId: 'admin' }),
+  listPromotionsFromSheet_: () => rpcPromos
+});
 const r = createRunner('promotion / gift targets + conditions — backend');
 
 const NOW = new Date('2026-06-15T12:00:00Z');
@@ -539,6 +569,193 @@ r.test('mixed refs use min rounds for all and sum rounds for any', () => {
   assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { required_items: [{ product_id: 'P2', variant_key: '' }] }), giftCart, NOW), 4);
   assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { required_items: [] }), giftCart, NOW), 0);
   assert.strictEqual(JSON.stringify(mixed), before);
+});
+
+/* ---------------------------------------------------------------- 16 */
+r.section('16. unified promotion save validation');
+
+function plain(value) { return JSON.parse(JSON.stringify(value)); }
+function savePromo(fields, isUpdate) {
+  return be.validatePromotionPayload_(Object.assign({
+    name: 'ลดราคา', discount_type: 'fixed', discount_value: 10,
+    target_type: 'all', target: [], application_mode: 'direct'
+  }, fields), !!isUpdate);
+}
+function required(type, refs, matchMode) {
+  const json = { match_mode: matchMode || 'all' };
+  json[type] = refs;
+  return { application_mode: 'conditional', condition_type: type, condition_json: json };
+}
+
+r.test('legacy product and variant targets save as items; mixed items keep order', () => {
+  const product = savePromo({ target_type: 'product', target: [{ product_id: 'P2' }] });
+  const variant = savePromo({ target_type: 'variant', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }] });
+  const mixed = savePromo({ target_type: 'items', target: [
+    { product_id: 'P2', variant_key: '' }, { product_id: 'P1', variant_key: VK_S_BLACK }
+  ] });
+  [product, variant, mixed].forEach((result) => assert.strictEqual(result.ok, true, result.error));
+  assert.deepStrictEqual(plain([product.value.target_type, product.value.target]), ['items', [{ product_id: 'P2', variant_key: '' }]]);
+  assert.deepStrictEqual(plain(variant.value.target), [{ product_id: 'P1', variant_key: VK_S_BLACK }]);
+  assert.deepStrictEqual(plain(mixed.value.target), [
+    { product_id: 'P2', variant_key: '' }, { product_id: 'P1', variant_key: VK_S_BLACK }
+  ]);
+});
+r.test('target rejects whole plus variant and duplicate; condition accepts whole plus variant', () => {
+  const both = [{ product_id: 'P1', variant_key: '' }, { product_id: 'P1', variant_key: VK_S_BLACK }];
+  assert.strictEqual(savePromo({ target_type: 'items', target: both }).error,
+    '"เสื้อ" ถูกเลือกทั้งแบบทุกตัวเลือกและแบบเจาะจงตัวเลือก กรุณาเลือกอย่างใดอย่างหนึ่ง');
+  assert.strictEqual(savePromo({ target_type: 'items', target: [both[0], both[0]] }).error,
+    '"เสื้อ (ทุกตัวเลือก)" ถูกเลือกซ้ำ');
+  const conditional = savePromo(required('required_items', [
+    { product_id: 'P1', variant_key: '', min_qty: 2 },
+    { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 1 }
+  ]));
+  assert.strictEqual(conditional.ok, true, conditional.error);
+  assert.strictEqual(conditional.value.condition_json.required_items.length, 2);
+  assert.strictEqual(savePromo(required('required_items', [
+    { product_id: 'P2', min_qty: 1 }, { product_id: 'P2', min_qty: 2 }
+  ])).error, '"แก้ว (ทุกตัวเลือก)" ถูกเลือกซ้ำ');
+});
+r.test('shared item validator checks empty, malformed, missing, stale, and quantity', () => {
+  const map = { P1: products[0], P2: products[1] };
+  const opts = { withQty: false, forbidWholeAndVariantSameProduct: true, emptyMessage: 'กรุณาเลือก' };
+  assert.strictEqual(be._validateItemRefs_(null, map, opts).error, 'กรุณาเลือก');
+  assert.strictEqual(be._validateItemRefs_([null], map, opts).error, 'ข้อมูลสินค้าไม่ถูกต้อง');
+  assert.strictEqual(be._validateItemRefs_([{ product_id: 'P9' }], map, opts).error,
+    'ไม่พบสินค้าที่เลือก (รหัส P9) อาจถูกลบไปแล้ว');
+  assert.strictEqual(be._validateItemRefs_([{ product_id: 'P1', variant_key: 'Color=Green|Size=S' }], map, opts).error,
+    'ตัวเลือก "Green / S" ของ "เสื้อ" ไม่มีอยู่แล้ว กรุณาเลือกใหม่');
+  assert.strictEqual(be._validateItemRefs_([{ product_id: 'P2', variant_key: VK_S_BLACK }], map, opts).ok, false);
+  assert.strictEqual(be._variantKeyLabel_(VK_S_BLACK), 'Black / S');
+  assert.strictEqual(be._variantKeyLabel_(''), '');
+  [undefined, 0, -1, 1.5, 'bad'].forEach((qty) => {
+    assert.strictEqual(be._validateItemRefs_([{ product_id: 'P2', min_qty: qty }], map,
+      { withQty: true, forbidWholeAndVariantSameProduct: false, emptyMessage: 'ว่าง' }).error,
+    'จำนวนขั้นต่ำของ "แก้ว" ต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป');
+  });
+});
+r.test('promotion validation rejects stale keys and unknown products', () => {
+  assert.strictEqual(savePromo({ target_type: 'items', target: [null] }).error, 'ข้อมูลสินค้าไม่ถูกต้อง');
+  assert.strictEqual(savePromo(required('required_items', [null])).error, 'ข้อมูลสินค้าไม่ถูกต้อง');
+  assert.strictEqual(savePromo({ target_type: 'items', target: [{ product_id: 'P9' }] }).error,
+    'ไม่พบสินค้าที่เลือก (รหัส P9) อาจถูกลบไปแล้ว');
+  assert.strictEqual(savePromo({ target_type: 'items', target: [{ product_id: 'P1', variant_key: 'Color=Green|Size=S' }] }).error,
+    'ตัวเลือก "Green / S" ของ "เสื้อ" ไม่มีอยู่แล้ว กรุณาเลือกใหม่');
+  assert.strictEqual(savePromo({ target_type: 'items', target: [] }).error,
+    'กรุณาเลือกสินค้าที่ได้รับส่วนลดอย่างน้อย 1 รายการ');
+  assert.strictEqual(savePromo(required('required_items', [{ product_id: 'P2', min_qty: 0 }])).error,
+    'จำนวนขั้นต่ำของ "แก้ว" ต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป');
+});
+r.test('legacy conditions save as required_items, including merged legacy updates', () => {
+  const rp = savePromo(required('required_products', [{ product_id: 'P2', min_qty: '2' }], 'any'));
+  const rv = savePromo(required('required_variants', [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 3 }]));
+  assert.strictEqual(rp.ok, true, rp.error);
+  assert.strictEqual(rv.ok, true, rv.error);
+  assert.deepStrictEqual(plain(rp.value.condition_json), {
+    match_mode: 'any', required_items: [{ product_id: 'P2', variant_key: '', min_qty: 2 }]
+  });
+  assert.strictEqual(rv.value.condition_type, 'required_items');
+  assert.deepStrictEqual(plain(rv.value.condition_json.required_items),
+    [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 3 }]);
+  const update = savePromo(Object.assign({ target_type: 'product', target: [{ product_id: 'P2' }] },
+    required('required_products', [{ product_id: 'P2', min_qty: 1 }])), true);
+  assert.strictEqual(update.ok, true, update.error);
+  assert.strictEqual(update.value.target_type, 'items');
+  assert.strictEqual(update.value.condition_type, 'required_items');
+});
+r.test('order_total still forces all and clears target', () => {
+  const result = savePromo(Object.assign({
+    discount_scope: 'order_total', target_type: 'items', target: [{ product_id: 'P9' }]
+  }, required('required_items', [{ product_id: 'P2', min_qty: 1 }])));
+  assert.strictEqual(result.ok, true, result.error);
+  assert.deepStrictEqual(plain([result.value.target_type, result.value.target]), ['all', []]);
+});
+
+/* ---------------------------------------------------------------- 17 */
+r.section('17. gift save contract and summaries');
+
+const giftContext = { giftMap: { G1: { gift_id: 'G1', stock: 10 } }, productMap: { P1: products[0], P2: products[1] } };
+function giftPayload(type, json) {
+  return { name: 'แถม', gift_id: 'G1', gift_qty: 1, condition_type: type, condition_json: json };
+}
+r.test('required_items contract reports each new code', () => {
+  assert.deepStrictEqual(plain(be._giftRuleContractErrors_(giftPayload('required_items', { required_items: [] }), giftContext)),
+    ['REQUIRED_ITEMS_EMPTY']);
+  const refs = [
+    { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 0 },
+    { product_id: 'P9', min_qty: 1 },
+    { product_id: 'P1', variant_key: 'Color=Green|Size=S', min_qty: 1 },
+    { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 1 }
+  ];
+  const errors = plain(be._giftRuleContractErrors_(giftPayload('required_items', { required_items: refs }), giftContext));
+  assert.deepStrictEqual(errors, [
+    'REQUIRED_ITEM_MIN_QTY_MUST_BE_POSITIVE_INTEGER:0',
+    'REQUIRED_ITEM_PRODUCT_NOT_FOUND:P9',
+    'REQUIRED_ITEM_VARIANT_KEY_INVALID:P1:Color=Green|Size=S',
+    'REQUIRED_ITEM_DUPLICATE:P1|' + VK_S_BLACK
+  ]);
+  assert.deepStrictEqual(plain(be._giftRuleContractErrors_(giftPayload('required_items', {
+    required_items: [{ product_id: 'P2', variant_key: '', min_qty: 1 }]
+  }), giftContext)), []);
+});
+r.test('legacy gift contracts retain old codes and save converts all list types', () => {
+  assert.deepStrictEqual(plain(be._giftRuleContractErrors_(giftPayload('required_variants', {
+    required_variants: [{ product_id: 'P2', variant_key: VK_S_BLACK, min_qty: 1 }]
+  }), giftContext)), ['REQUIRED_VARIANT_PRODUCT_HAS_NO_VARIANTS:P2']);
+  ['required_products', 'required_variants', 'required_items'].forEach((type) => {
+    const ref = { product_id: type === 'required_products' ? 'P2' : 'P1', min_qty: '2' };
+    if (type !== 'required_products') ref.variant_key = VK_S_BLACK;
+    const json = { match_mode: 'any' };
+    json[type] = [ref];
+    const result = be._validateGiftRulePayload_(giftPayload(type, json), false);
+    assert.strictEqual(result.ok, true, result.error);
+    assert.strictEqual(result.value.condition_type, 'required_items');
+    assert.deepStrictEqual(plain(result.value.condition_json.required_items), [{
+      product_id: ref.product_id, variant_key: ref.variant_key || '', min_qty: 2
+    }]);
+  });
+});
+r.test('required_items summary and details show product and variant entries', () => {
+  const gift = rule('required_items', { match_mode: 'all', required_items: [
+    { product_id: 'P2', variant_key: '', min_qty: 2 },
+    { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 1 }
+  ] });
+  assert.strictEqual(be.formatGiftConditionSummary_(gift), 'ซื้อสินค้าที่กำหนดครบทั้ง 2 รายการ');
+  const details = plain(be.formatGiftConditionDetails_(gift, giftContext.productMap));
+  assert.deepStrictEqual(details.map((d) => d.type), ['product', 'variant']);
+  assert.strictEqual(details[0].title, 'แก้ว');
+  assert.strictEqual(details[1].variant_key, VK_S_BLACK);
+});
+
+/* ---------------------------------------------------------------- 18 */
+r.section('18. read-only promotion stale warnings');
+r.test('legacy and new target and condition references produce Thai warnings', () => {
+  const map = giftContext.productMap;
+  const legacy = {
+    target_type: 'variant', target: [{ product_id: 'P1', variant_key: 'Color=Green|Size=S' }],
+    condition_type: 'required_products', condition_json: { required_products: [{ product_id: 'P9', min_qty: 1 }] }
+  };
+  const modern = {
+    target_type: 'items', target: [{ product_id: 'P9', variant_key: '' }],
+    condition_type: 'required_items', condition_json: { required_items: [{ product_id: 'P1', variant_key: 'Color=Green|Size=S', min_qty: 1 }] }
+  };
+  assert.strictEqual(be._promotionStaleRefs_(legacy, map).length, 2);
+  assert.strictEqual(be._promotionStaleRefs_(modern, map).length, 2);
+  assert.match(be._promotionStaleRefs_(legacy, map).join(' '), /ไม่มีอยู่แล้ว/);
+  assert.deepStrictEqual(plain(be._promotionStaleRefs_({ target_type: 'all', target: [], condition_type: '' }, map)), []);
+});
+r.test('list and get RPCs decorate without mutating stored promotions', () => {
+  rpcPromos = [Object.assign({ promotion_id: 'stale', name: 'sale' }, {
+    target_type: 'product', target: [{ product_id: 'P9' }], condition_type: ''
+  })];
+  const before = JSON.stringify(rpcPromos);
+  const list = be.listPromotionsRpc('token', {});
+  const one = be.getPromotionRpc('token', 'stale');
+  assert.strictEqual(list.ok, true, list.error);
+  assert.strictEqual(one.ok, true, one.error);
+  assert.strictEqual(list.promotions[0].validation_warnings.length, 1);
+  assert.deepStrictEqual(plain(one.promotion.validation_warnings), plain(list.promotions[0].validation_warnings));
+  assert.strictEqual(JSON.stringify(rpcPromos), before);
 });
 
 r.done();
