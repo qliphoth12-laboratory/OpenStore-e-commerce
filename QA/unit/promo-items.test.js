@@ -37,7 +37,10 @@ const BACKEND_FUNCTIONS = [
   '_itemRefMatches_',
   '_itemRefRank_',
   '_itemRefQty_',
-  '_itemRefsOverlap_'
+  '_itemRefsOverlap_',
+  '_promoMatchRank_',
+  '_itemRefsRequiredMet_',
+  'evaluateRequiredItemsGiftRule_'
 ];
 
 const be = loadBackend(BACKEND_FUNCTIONS);
@@ -422,6 +425,120 @@ r.test('specific refs overlap the same key, but not another key or product', () 
   assert.strictEqual(be._itemRefsOverlap_(black, { product_id: 'P1', variant_key: VK_M_BLACK }), false);
   assert.strictEqual(be._itemRefsOverlap_(black, { product_id: 'P2', variant_key: VK_S_BLACK }), false);
   assert.strictEqual(be._itemRefsOverlap_({ product_id: 'P1', variant_key: '' }, { product_id: 'P2', variant_key: '' }), false);
+});
+
+/* ---------------------------------------------------------------- 12 */
+r.section('12. items target matching and winner');
+
+r.test('mixed whole-product and exact-variant entries match their own lines', () => {
+  const target = [{ product_id: 'P2', variant_key: '' }, { product_id: 'P1', variant_key: VK_S_BLACK }];
+  const p = promo({ promotion_id: 'mixed', target_type: 'items', target });
+  const before = JSON.stringify(p);
+  assert.strictEqual(be.promoMatchesTarget_(p, 'P2', ''), true);
+  assert.strictEqual(be.promoMatchesTarget_(p, 'P2', VK_M_BLACK), true);
+  assert.strictEqual(be.promoMatchesTarget_(p, 'P1', VK_S_BLACK), true);
+  assert.strictEqual(be.promoMatchesTarget_(p, 'P1', VK_S_BROWN), false);
+  assert.strictEqual(be.promoMatchesTarget_(p, 'P1', ''), false);
+  assert.strictEqual(be._promoMatchRank_(p, 'P2', VK_M_BLACK), 2);
+  assert.strictEqual(be._promoMatchRank_(p, 'P1', VK_S_BLACK), 3);
+  assert.strictEqual(be._promoMatchRank_(p, 'P1', VK_S_BROWN), 0);
+  assert.strictEqual(JSON.stringify(p), before);
+});
+r.test('new items shapes preserve all, product, and variant matching', () => {
+  const product = promo({ promotion_id: 'product', target_type: 'items', target: [{ product_id: 'P1', variant_key: '' }] });
+  const variant = promo({ promotion_id: 'variant', target_type: 'items', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }] });
+  assert.strictEqual(winner([product], 'P1', '', 100), 'product');
+  assert.strictEqual(winner([product], 'P1', VK_S_BROWN, 100), 'product');
+  assert.strictEqual(winner([product], 'P2', '', 100), null);
+  assert.strictEqual(winner([variant], 'P1', VK_S_BLACK, 100), 'variant');
+  assert.strictEqual(winner([variant], 'P1', VK_S_BROWN, 100), null);
+  assert.strictEqual(winner([variant], 'P1', '', 100), null);
+});
+r.test('best price then matched rank then newest creation wins', () => {
+  const all = promo({ promotion_id: 'all', created_at: '2026-04-01T00:00:00Z' });
+  const whole = promo({ promotion_id: 'whole', target_type: 'items', target: [{ product_id: 'P1', variant_key: '' }], created_at: '2026-03-01T00:00:00Z' });
+  const exact = promo({ promotion_id: 'exact', target_type: 'items', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }], created_at: '2026-02-01T00:00:00Z' });
+  assert.strictEqual(winner([all, whole, exact], 'P1', VK_S_BLACK, 100), 'exact');
+  assert.strictEqual(winner([exact, whole, all], 'P1', VK_S_BLACK, 100), 'exact');
+  assert.strictEqual(winner([all, whole], 'P1', VK_S_BLACK, 100), 'whole');
+  const stronger = promo({ promotion_id: 'stronger', discount_value: 20 });
+  assert.strictEqual(winner([exact, stronger], 'P1', VK_S_BLACK, 100), 'stronger');
+  const newerWhole = promo({ promotion_id: 'newerWhole', target_type: 'items', target: [{ product_id: 'P1', variant_key: '' }], created_at: '2026-05-01T00:00:00Z' });
+  assert.strictEqual(winner([whole, newerWhole], 'P1', '', 100), 'newerWhole');
+});
+
+/* ---------------------------------------------------------------- 13 */
+r.section('13. items target overlap');
+
+r.test('whole product overlaps any variant of that product', () => {
+  const root = { target_type: 'items', target: [{ product_id: 'P1', variant_key: '' }] };
+  const exact = { target_type: 'items', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }] };
+  assert.strictEqual(ov(root, exact), true);
+  assert.strictEqual(ov(root, T.p2), false);
+  assert.strictEqual(ov(root, T.all), true);
+});
+r.test('different exact variants do not overlap', () => {
+  const a = { target_type: 'items', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }] };
+  const b = { target_type: 'items', target: [{ product_id: 'P1', variant_key: VK_S_BROWN }] };
+  assert.strictEqual(ov(a, b), false);
+  assert.strictEqual(ov(a, T.v1a), true);
+});
+r.test('mixed items overlap a legacy product through one entry', () => {
+  const mixed = { target_type: 'items', target: [{ product_id: 'P1', variant_key: VK_S_BLACK }, { product_id: 'P2', variant_key: '' }] };
+  const before = JSON.stringify(mixed);
+  assert.strictEqual(ov(mixed, T.p2), true);
+  assert.strictEqual(ov(mixed, T.v1b), false);
+  assert.strictEqual(JSON.stringify(mixed), before);
+});
+
+/* ---------------------------------------------------------------- 14 */
+r.section('14. required_items promotion conditions');
+
+r.test('new shape preserves product-wide and exact-variant quantity checks', () => {
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: [{ product_id: 'P1', variant_key: '', min_qty: 3 }] }), cartMixed), true);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: [{ product_id: 'P1', variant_key: '', min_qty: 4 }] }), cartMixed), false);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }] }), cartMixed), true);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 3 }] }), cartMixed), false);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: [] }), cartMixed), false);
+});
+r.test('mixed refs support all, any, duplicate lines, and default min_qty', () => {
+  const refs = [{ product_id: 'P1', variant_key: '', min_qty: 3 }, { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }];
+  const before = JSON.stringify(refs);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { match_mode: 'all', required_items: refs }), cartMixed), true);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: refs }), cartMixed), true);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { match_mode: 'any', required_items: [refs[0], { product_id: 'P9' }] }), cartMixed), true);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { match_mode: 'all', required_items: [refs[0], { product_id: 'P9' }] }), cartMixed), false);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: [{ product_id: 'P2', variant_key: '' }] }), cartMixed), true);
+  assert.strictEqual(be.evaluatePromotionQualified_(cond('required_items', { required_items: [{ product_id: 'P1', variant_key: VK_S_BROWN }] }), cartMixed), false);
+  assert.strictEqual(JSON.stringify(refs), before);
+  assert.strictEqual(be._itemRefsRequiredMet_([], 'any', cartMixed), false);
+});
+r.test('legacy matcher wrapper keeps product-wide and exact-variant behavior', () => {
+  assert.strictEqual(be._promoRequiredMet_([{ product_id: 'P1', variant_key: VK_S_BROWN, min_qty: 3 }], 'all', cartMixed, false), true);
+  assert.strictEqual(be._promoRequiredMet_([{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }], 'all', cartMixed, true), true);
+});
+
+/* ---------------------------------------------------------------- 15 */
+r.section('15. required_items gift multipliers');
+
+r.test('new shape preserves legacy whole-product and exact-variant rounds', () => {
+  const products = [{ product_id: 'P1', variant_key: '', min_qty: 2 }, { product_id: 'P2', variant_key: '', min_qty: 3 }];
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { match_mode: 'all', required_items: products }), giftCart, NOW), 1);
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { match_mode: 'any', required_items: products }), giftCart, NOW), 4);
+  const variants = [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }, { product_id: 'P1', variant_key: VK_M_BLACK, min_qty: 2 }];
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { match_mode: 'all', required_items: variants }), giftCart, NOW), 1);
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { match_mode: 'any', required_items: variants }), giftCart, NOW), 3);
+});
+r.test('mixed refs use min rounds for all and sum rounds for any', () => {
+  const refs = [{ product_id: 'P1', variant_key: '', min_qty: 2 }, { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }];
+  const mixed = rule('required_items', { match_mode: 'all', required_items: refs });
+  const before = JSON.stringify(mixed);
+  assert.strictEqual(be.evaluateRequiredItemsGiftRule_(mixed, giftCart), 2);
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { match_mode: 'any', required_items: refs }), giftCart, NOW), 5);
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { required_items: [refs[0], { product_id: 'P9' }] }), giftCart, NOW), 0);
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { required_items: [{ product_id: 'P2', variant_key: '' }] }), giftCart, NOW), 4);
+  assert.strictEqual(be.evaluateGiftRule_(rule('required_items', { required_items: [] }), giftCart, NOW), 0);
+  assert.strictEqual(JSON.stringify(mixed), before);
 });
 
 r.done();

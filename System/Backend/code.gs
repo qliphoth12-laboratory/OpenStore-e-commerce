@@ -4711,20 +4711,22 @@ function _itemRefsOverlap_(a, b) {
   return aKey === '' || bKey === '' || aKey === bKey;
 }
 
+function _promoMatchRank_(promo, productId, variantKey) {
+  var target = _legacyTargetToItems_(promo.target_type, promo.target);
+  if (target.target_type === 'all') return 1;
+  if (target.target_type !== 'items') return 0;
+  var rank = 0;
+  for (var i = 0; i < target.target.length; i++) {
+    var ref = target.target[i];
+    if (_itemRefMatches_(ref, productId, variantKey)) {
+      rank = Math.max(rank, _itemRefRank_(ref));
+    }
+  }
+  return rank;
+}
+
 function promoMatchesTarget_(promo, productId, variantKey) {
-  var t = promo.target_type;
-  var arr = Array.isArray(promo.target) ? promo.target : [];
-  if (t === 'all') return true;
-  if (t === 'product') {
-    return arr.some(function(x){ return String(x.product_id) === String(productId); });
-  }
-  if (t === 'variant') {
-    return arr.some(function(x){
-      return String(x.product_id) === String(productId)
-          && String(x.variant_key || '') === String(variantKey || '');
-    });
-  }
-  return false;
+  return _promoMatchRank_(promo, productId, variantKey) > 0;
 }
 
 function rowToPromotion_(r) {
@@ -4880,21 +4882,20 @@ function resolveBestOrderTotalPromo_(promos, qualifiedIds, subtotal, now) {
 // the winner so callers never recompute (single source of price truth). A promo whose
 // rounding yields zero discount can still win over "no promo" (final == base) — harmless.
 function resolveBestPromotionForLine_(promos, productId, variantKey, basePrice, now, filterFn) {
-  var rank = { variant: 3, product: 2, all: 1 };
-  var best = null, bestPricing = null;
+  var best = null, bestPricing = null, bestRank = 0;
   for (var i = 0; i < promos.length; i++) {
     var p = promos[i];
     if (filterFn && !filterFn(p)) continue;
     if (!_promoIsActive_(p, now)) continue;
-    if (!promoMatchesTarget_(p, productId, variantKey)) continue;
+    var matchedRank = _promoMatchRank_(p, productId, variantKey);
+    if (!matchedRank) continue;
     var pricing = calcPromotionPrice_(basePrice, p);
-    if (!best) { best = p; bestPricing = pricing; continue; }
+    if (!best) { best = p; bestPricing = pricing; bestRank = matchedRank; continue; }
     var d = pricing.unit_final_price - bestPricing.unit_final_price;
     if (d > 0) continue;
-    if (d < 0) { best = p; bestPricing = pricing; continue; }
-    var ra = rank[p.target_type] || 0, rb = rank[best.target_type] || 0;
-    if (ra > rb || (ra === rb && String(p.created_at).localeCompare(String(best.created_at)) > 0)) {
-      best = p; bestPricing = pricing;
+    if (d < 0) { best = p; bestPricing = pricing; bestRank = matchedRank; continue; }
+    if (matchedRank > bestRank || (matchedRank === bestRank && String(p.created_at).localeCompare(String(best.created_at)) > 0)) {
+      best = p; bestPricing = pricing; bestRank = matchedRank;
     }
   }
   return best ? { promo: best, pricing: bestPricing } : null;
@@ -5079,18 +5080,12 @@ function intervalsOverlap_(a1, a2, b1, b2) {
 }
 
 function targetsOverlap_(p1, p2) {
-  if (p1.target_type === 'all' || p2.target_type === 'all') return true;
-  var arr1 = Array.isArray(p1.target) ? p1.target : [];
-  var arr2 = Array.isArray(p2.target) ? p2.target : [];
-  // product vs product/variant — overlap if same product_id
-  // variant vs variant — overlap if same (product_id, variant_key)
-  for (var i = 0; i < arr1.length; i++) {
-    for (var j = 0; j < arr2.length; j++) {
-      var a = arr1[i] || {}, b = arr2[j] || {};
-      if (String(a.product_id) !== String(b.product_id)) continue;
-      if (p1.target_type === 'product' || p2.target_type === 'product') return true;
-      // both variant — must match variant_key
-      if (String(a.variant_key || '') === String(b.variant_key || '')) return true;
+  var t1 = _legacyTargetToItems_(p1.target_type, p1.target);
+  var t2 = _legacyTargetToItems_(p2.target_type, p2.target);
+  if (t1.target_type === 'all' || t2.target_type === 'all') return true;
+  for (var i = 0; i < t1.target.length; i++) {
+    for (var j = 0; j < t2.target.length; j++) {
+      if (_itemRefsOverlap_(t1.target[i], t2.target[j])) return true;
     }
   }
   return false;
@@ -5153,23 +5148,19 @@ function applyPromotionsToProducts_(products, now) {
     // Conditional promos depend on the whole cart, so they cannot be baked into the
     // per-product snapshot. They surface via the cart eligibility preview instead.
     if (ap.application_mode === 'conditional') continue;
-    if (ap.target_type === 'all') {
+    var apTarget = _legacyTargetToItems_(ap.target_type, ap.target);
+    if (apTarget.target_type === 'all') {
       allPromos.push(ap);
-    } else if (ap.target_type === 'product') {
-      var pArr = Array.isArray(ap.target) ? ap.target : [];
-      for (var aj = 0; aj < pArr.length; aj++) {
-        var apid = String(pArr[aj] && pArr[aj].product_id || '');
-        if (!apid) continue;
-        (byProduct[apid] = byProduct[apid] || []).push(ap);
-      }
-    } else if (ap.target_type === 'variant') {
-      var vArr = Array.isArray(ap.target) ? ap.target : [];
-      for (var ak = 0; ak < vArr.length; ak++) {
-        var t = vArr[ak] || {};
-        var vpid = String(t.product_id || '');
-        if (!vpid) continue;
-        var vkey = vpid + '|' + String(t.variant_key || '');
-        (byVariant[vkey] = byVariant[vkey] || []).push(ap);
+    } else if (apTarget.target_type === 'items') {
+      for (var aj = 0; aj < apTarget.target.length; aj++) {
+        var ref = apTarget.target[aj];
+        var apid = ref.product_id;
+        if (ref.variant_key === '') {
+          (byProduct[apid] = byProduct[apid] || []).push(ap);
+        } else {
+          var vkey = apid + '|' + ref.variant_key;
+          (byVariant[vkey] = byVariant[vkey] || []).push(ap);
+        }
       }
     }
   }
@@ -5178,7 +5169,11 @@ function applyPromotionsToProducts_(products, now) {
     var candidates = (byVariant[pidStr + '|' + String(variantKey || '')] || [])
       .concat(byProduct[pidStr] || [], allPromos);
     if (!candidates.length) return null;
-    return resolveBestPromotionForLine_(candidates, productId, variantKey, basePrice, now, null);
+    var unique = [];
+    for (var ci = 0; ci < candidates.length; ci++) {
+      if (unique.indexOf(candidates[ci]) < 0) unique.push(candidates[ci]);
+    }
+    return resolveBestPromotionForLine_(unique, productId, variantKey, basePrice, now, null);
   }
 
   for (var pi = 0; pi < products.length; pi++) {
@@ -5245,9 +5240,24 @@ function evaluatePromotionQualified_(promo, ctx) {
     if (minSub <= 0) return false;
     return Number(ctx.subtotal_after_promo || 0) >= minSub;
   }
-  if (ct === 'required_products') return _promoRequiredMet_(cj.required_products, cj.match_mode, ctx, false);
-  if (ct === 'required_variants') return _promoRequiredMet_(cj.required_variants, cj.match_mode, ctx, true);
+  if (ct === 'required_products' || ct === 'required_variants' || ct === 'required_items') {
+    var condition = _legacyConditionToItems_(ct, promo.condition_json);
+    return _itemRefsRequiredMet_(condition.condition_json.required_items, condition.condition_json.match_mode, ctx);
+  }
   return false;
+}
+
+function _itemRefsRequiredMet_(refs, matchMode, ctx) {
+  if (!Array.isArray(refs) || !refs.length) return false;
+  var anyMode = String(matchMode) === 'any';
+  for (var i = 0; i < refs.length; i++) {
+    var ref = refs[i];
+    var minQ = Number(ref.min_qty || 1); if (minQ <= 0) minQ = 1;
+    var met = _itemRefQty_(ref, ctx.items) >= minQ;
+    if (anyMode) { if (met) return true; }
+    else { if (!met) return false; }
+  }
+  return anyMode ? false : true;
 }
 
 // Shared all/any matcher for required_products & required_variants conditions.
@@ -5255,24 +5265,11 @@ function evaluatePromotionQualified_(promo, ctx) {
 // match_mode 'any': at least one entry's min_qty must be met.
 // Missing/legacy match_mode defaults to 'all'.
 function _promoRequiredMet_(req, matchMode, ctx, isVariant) {
-  req = Array.isArray(req) ? req : [];
-  if (!req.length) return false;
-  var anyMode = String(matchMode) === 'any';
-  for (var i = 0; i < req.length; i++) {
-    var rq = req[i] || {};
-    var minQ = Number(rq.min_qty || 1); if (minQ <= 0) minQ = 1;
-    var totalQ = 0;
-    for (var j = 0; j < ctx.items.length; j++) {
-      var item = ctx.items[j];
-      var same = String(item.product_id) === String(rq.product_id)
-              && (!isVariant || String(item.variant_key || '') === String(rq.variant_key || ''));
-      if (same) totalQ += Number(item.qty || 0);
-    }
-    var met = totalQ >= minQ;
-    if (anyMode) { if (met) return true; }   // any: first satisfied entry qualifies
-    else { if (!met) return false; }         // all: any unmet entry disqualifies
-  }
-  return anyMode ? false : true;
+  var type = isVariant ? 'required_variants' : 'required_products';
+  var json = { match_mode: matchMode };
+  json[type] = req;
+  var condition = _legacyConditionToItems_(type, json);
+  return _itemRefsRequiredMet_(condition.condition_json.required_items, condition.condition_json.match_mode, ctx);
 }
 
 // Centralized cart pricing pipeline shared by submitOrderRpc and the eligibility preview.
@@ -6394,8 +6391,7 @@ function submitOrderRpc(payload) {
     // to exactly one draft. Per-draft evaluation would duplicate gifts on split
     // shipping (e.g. a min_subtotal rule firing on every draft whose subtotal
     // individually clears the threshold). Allocation rule:
-    //   required_variants  → first draft containing the source (product_id + variant_key)
-    //   required_products  → first draft containing the source product
+    //   required_items (including legacy required types) → first draft matching any source item
     //   min_subtotal / other → drafts[0]
     drafts.forEach(function(d){ d.giftCandidates = []; });
     try {
@@ -6411,27 +6407,17 @@ function submitOrderRpc(payload) {
       var awarded = evaluateGiftRulesForCart_(cartCtx, submitNow) || [];
       awarded.forEach(function(c) {
         var rule = c.rule || {};
-        var cj = rule.condition_json || {};
+        var condition = _legacyConditionToItems_(rule.condition_type, rule.condition_json);
         var targetIdx = -1;
-        if (rule.condition_type === 'required_variants') {
-          var rvs = cj.required_variants || [];
-          for (var rvi = 0; rvi < rvs.length && targetIdx < 0; rvi++) {
-            var rv = rvs[rvi];
-            for (var di = 0; di < drafts.length; di++) {
-              var hit = drafts[di].items.some(function(it) {
-                return String(it.product_id) === String(rv.product_id)
-                    && String(it.variant_key || '') === String(rv.variant_key || '');
-              });
-              if (hit) { targetIdx = di; break; }
-            }
-          }
-        } else if (rule.condition_type === 'required_products') {
-          var rps = cj.required_products || [];
-          for (var rpi = 0; rpi < rps.length && targetIdx < 0; rpi++) {
-            var rp = rps[rpi];
-            for (var dj = 0; dj < drafts.length; dj++) {
-              if (drafts[dj].items.some(function(it){ return String(it.product_id) === String(rp.product_id); })) {
-                targetIdx = dj; break;
+        if (condition.condition_type === 'required_items') {
+          var refs = condition.condition_json.required_items;
+          for (var di = 0; di < drafts.length && targetIdx < 0; di++) {
+            var draftItems = drafts[di].items || [];
+            for (var ii = 0; ii < draftItems.length && targetIdx < 0; ii++) {
+              for (var ri = 0; ri < refs.length; ri++) {
+                if (_itemRefMatches_(refs[ri], draftItems[ii].product_id, draftItems[ii].variant_key)) {
+                  targetIdx = di; break;
+                }
               }
             }
           }
@@ -8872,52 +8858,24 @@ function evaluateMinSubtotalGiftRule_(rule, ctx) {
 }
 
 function evaluateRequiredProductsGiftRule_(rule, ctx) {
-  var cj = rule.condition_json || {};
-  var req = cj.required_products || [];
-  if (!req.length) return 0;
-  // match_mode 'all' (default): every entry must be met; multiplier = lowest (min) completed rounds.
-  // match_mode 'any': at least one entry must be met; multiplier = SUM of completed rounds across
-  // every qualifying entry (entries with 0 completed rounds contribute nothing).
-  var anyMode = cj.match_mode === 'any';
-  var mult = anyMode ? 0 : Infinity;
-  for (var i = 0; i < req.length; i++) {
-    var rq = req[i];
-    var minQ = Number(rq.min_qty || 1);
-    if (minQ <= 0) minQ = 1;
-    var totalQ = 0;
-    for (var j = 0; j < ctx.items.length; j++) {
-      if (String(ctx.items[j].product_id) === String(rq.product_id)) totalQ += Number(ctx.items[j].qty || 0);
-    }
-    var times = Math.floor(totalQ / minQ);
-    if (anyMode) {
-      mult += times;                      // sum completed rounds from all qualifying entries
-    } else {
-      if (times < 1) return 0;            // any unmet entry disqualifies the rule
-      if (times < mult) mult = times;     // lowest completed multiplier wins
-    }
-  }
-  if (anyMode) return mult;               // 0 = no entry qualified
-  return mult === Infinity ? 0 : mult;
+  return evaluateRequiredItemsGiftRule_(rule, ctx);
 }
 
 function evaluateRequiredVariantsGiftRule_(rule, ctx) {
-  var cj = rule.condition_json || {};
-  var req = cj.required_variants || [];
-  if (!req.length) return 0;
-  var anyMode = cj.match_mode === 'any';
+  return evaluateRequiredItemsGiftRule_(rule, ctx);
+}
+
+function evaluateRequiredItemsGiftRule_(rule, ctx) {
+  var condition = _legacyConditionToItems_(rule.condition_type, rule.condition_json);
+  var refs = condition.condition_json.required_items || [];
+  if (!refs.length) return 0;
+  var anyMode = condition.condition_json.match_mode === 'any';
   var mult = anyMode ? 0 : Infinity;
-  for (var i = 0; i < req.length; i++) {
-    var rq = req[i];
-    var minQ = Number(rq.min_qty || 1);
+  for (var i = 0; i < refs.length; i++) {
+    var ref = refs[i];
+    var minQ = Number(ref.min_qty || 1);
     if (minQ <= 0) minQ = 1;
-    var totalQ = 0;
-    for (var j = 0; j < ctx.items.length; j++) {
-      if (String(ctx.items[j].product_id) === String(rq.product_id)
-          && String(ctx.items[j].variant_key || '') === String(rq.variant_key || '')) {
-        totalQ += Number(ctx.items[j].qty || 0);
-      }
-    }
-    var times = Math.floor(totalQ / minQ);
+    var times = Math.floor(_itemRefQty_(ref, ctx.items) / minQ);
     if (anyMode) {
       mult += times;
     } else {
@@ -8925,15 +8883,14 @@ function evaluateRequiredVariantsGiftRule_(rule, ctx) {
       if (times < mult) mult = times;
     }
   }
-  if (anyMode) return mult;
-  return mult === Infinity ? 0 : mult;
+  return anyMode ? mult : mult === Infinity ? 0 : mult;
 }
 
 // Returns the completed-threshold multiplier (0 = not eligible).
 function evaluateGiftRule_(rule, ctx, now) {
   if (rule.condition_type === 'min_subtotal') return evaluateMinSubtotalGiftRule_(rule, ctx);
-  if (rule.condition_type === 'required_products') return evaluateRequiredProductsGiftRule_(rule, ctx);
-  if (rule.condition_type === 'required_variants') return evaluateRequiredVariantsGiftRule_(rule, ctx);
+  if (rule.condition_type === 'required_products' || rule.condition_type === 'required_variants'
+      || rule.condition_type === 'required_items') return evaluateRequiredItemsGiftRule_(rule, ctx);
   return 0;
 }
 
