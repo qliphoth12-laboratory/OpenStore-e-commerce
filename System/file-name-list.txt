@@ -17,6 +17,7 @@ privacy-policy.html
 product.html
 promotion.html
 shipping-page.html
+storefront-layouts.html
 system.html
 term_and_service.html
 user.html

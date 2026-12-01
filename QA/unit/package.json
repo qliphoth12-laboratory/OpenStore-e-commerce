@@ -5,7 +5,7 @@
   "description": "Dependency-free Node unit tests asserting index.html and edit-store.html compute identical prices/promotions/totals from the same fixtures.",
   "type": "commonjs",
   "scripts": {
-    "test": "node pricing-parity.test.js && node order-cart-validation.test.js && node variant-pricing.test.js && node variant-validation.test.js && node variant-stock.test.js"
+    "test": "node pricing-parity.test.js && node order-cart-validation.test.js && node variant-pricing.test.js && node variant-validation.test.js && node variant-stock.test.js && node layout-style.test.js && node badge-style.test.js && node settings-inspector.test.js"
   },
   "engines": {
     "node": ">=18"

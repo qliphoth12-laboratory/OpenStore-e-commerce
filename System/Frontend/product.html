@@ -21,7 +21,7 @@
 
     .table thead th {
       font-weight: 700;
-      color: #0f172a;
+      color: var(--ink);
       border-bottom-color: var(--border)
     }
 
@@ -41,30 +41,30 @@
     /* Badge pill — เล็ก, subtle */
     .badge-soft {
       display: inline-block;
-      font-size: .68rem;
+      font-size: 12px;
       font-weight: 700;
       line-height: 1;
       padding: .22rem .55rem;
       border-radius: 999px;
-      letter-spacing: .02em;
+      letter-spacing: normal;
       white-space: nowrap;
-      background: #f1f5f9;
+      background: var(--surface-subtle);
       color: #334155;
-      border: 1px solid #cbd5e1;
+      border: 1px solid var(--border);
     }
     .badge-soft.hot   { background:#fff1f2; color:#e11d48; border-color:#fecdd3; }
-    .badge-soft.new   { background:#f0fdf4; color:#16a34a; border-color:#bbf7d0; }
+    .badge-soft.new   { background:var(--success-bg); color:var(--success); border-color:var(--success-border); }
     .badge-soft.sale  { background:#fff7ed; color:#ea580c; border-color:#fed7aa; }
     .badge-soft.promo { background:#faf5ff; color:#9333ea; border-color:#e9d5ff; }
-    .badge-soft.lim   { background:#eff6ff; color:#2563eb; border-color:#bfdbfe; }
+    .badge-soft.lim   { background:var(--info-bg); color:var(--info); border-color:var(--info-border); }
     /* .stock-chip styles come from admin-shared.html */
     /* Variant option card */
     .opt-card {
-      background: #f8fafc; border: 1px solid #e5e7eb;
+      background: var(--surface-subtle); border: 1px solid var(--border);
       border-radius: 10px; padding: 10px 12px;
     }
     .opt-card + .opt-card { margin-top: 6px; }
-    .btn-xs { padding: .15rem .4rem; font-size: .72rem; line-height: 1.4; }
+    .btn-xs { padding: .15rem .4rem; font-size: 12px; line-height: 1.4; }
     /* Product image preview */
     #preview { opacity: 0; transition: opacity .3s; display: block; }
     #preview.loaded { opacity: 1; }
@@ -86,9 +86,7 @@
       filter: brightness(1)
     }
 
-    .pill {
-      border-radius: 999px
-    }
+    .pill { border-radius: var(--radius, 6px); }
 
     .empty {
       color: var(--muted)
@@ -99,7 +97,7 @@
     }
 
     .table-loading-overlay { position:absolute; inset:0; background:rgba(255,255,255,.6); display:flex; align-items:center; justify-content:center; z-index:10; pointer-events:none; }
-    .table-loading-overlay .spinner-border { width:1.75rem; height:1.75rem; border-width:.2rem; color:#6b7280; }
+    .table-loading-overlay .spinner-border { width:1.75rem; height:1.75rem; border-width:.2rem; color:var(--ink-muted); }
     .tbl-wrap-pos { position:relative; }
     /* Dimmed while refreshing but still clickable — edit/delete act on the row's id. */
     tbody.is-loading { opacity:.5; }
@@ -112,7 +110,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #f3f4f6
+      background: var(--surface-subtle)
     }
   </style>
 </head>
@@ -120,6 +118,39 @@
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
 <?!= include('admin-shared') ?>
+<style>
+/* Page-specific visual refinements; behavior and copy remain in place. */
+main .panel {
+  overflow:hidden
+}
+main .panel>.row:first-child {
+  padding-bottom:var(--space-4);
+  border-bottom:1px solid var(--border)
+}
+#editModal .form-text {
+  display:block;
+  margin-top:var(--space-1)
+}
+#editModal .opt-card {
+  border-radius:6px;
+  box-shadow:none
+}
+#editModal .modal-footer {
+  background:var(--surface-subtle)
+}
+.badge-soft {
+  border-radius:4px
+}
+@media(max-width:575.98px) {
+  main .panel>.row:first-child>[class*="col-"] {
+    width:100%
+  }
+  #editModal .modal-footer {
+    flex-wrap:wrap
+  }
+}
+</style>
+
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
@@ -188,16 +219,16 @@
               <span class="text-muted small">รวม <span id="count">0</span> รายการ</span>
             </div>
           </div>
-          <div id="prodPgBar" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 0;border-bottom:1px solid #e5e7eb;margin-bottom:8px">
-            <div style="font-size:.8rem;color:#6b7280" id="pgInfo"></div>
+          <div id="prodPgBar" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 0;border-bottom:1px solid var(--border);margin-bottom:8px">
+            <div style="font-size:.8rem;color:var(--ink-muted)" id="pgInfo"></div>
             <div style="display:flex;align-items:center;gap:8px">
-              <span style="font-size:.8rem;color:#6b7280">แสดง</span>
+              <span style="font-size:.8rem;color:var(--ink-muted)">แสดง</span>
               <select class="form-select form-select-sm" style="width:auto;border-radius:999px" id="pgSize">
                 <option value="20" selected>20</option>
                 <option value="50">50</option>
                 <option value="100">100</option>
               </select>
-              <span style="font-size:.8rem;color:#6b7280">รายการ</span>
+              <span style="font-size:.8rem;color:var(--ink-muted)">รายการ</span>
               <div class="btn-group btn-group-sm" style="margin-left:8px">
                 <button class="btn btn-outline-secondary" id="pgPrev">‹</button>
                 <button class="btn btn-outline-secondary" id="pgNext">›</button>
@@ -267,7 +298,7 @@
                 <option value="ใกล้หมด">ใกล้หมด</option>
                 <option value="พรีออเดอร์">พรีออเดอร์</option>
               </select>
-              <div class="form-text text-muted" style="font-size:.72rem">แก้ไขรายการ tag ได้ที่ ตั้งค่าร้านค้า → การ์ดสินค้า</div>
+              <div class="form-text text-muted" style="font-size:12px">แก้ไขรายการ tag ได้ที่ ตั้งค่าร้านค้า → การ์ดสินค้า</div>
             </div>
             <!-- Weight + Stock + Shipping (with integrated active toggle) -->
             <div class="col-md-6" id="weightCol">
@@ -283,29 +314,29 @@
                 <input name="stock" type="number" min="-1" step="1" class="form-control" placeholder="-1">
                 <span class="input-group-text">ชิ้น</span>
               </div>
-              <div class="form-text text-muted" style="font-size:.72rem">-1 หรือว่าง = ไม่จำกัด</div>
+              <div class="form-text text-muted" style="font-size:12px">-1 หรือว่าง = ไม่จำกัด</div>
             </div>
             <div class="col-12" id="shippingSection">
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <div class="d-flex align-items-center gap-2">
-                  <span class="fw-semibold" style="font-size:.9rem;color:#111827">วิธีการจัดส่ง <span class="text-danger">*</span></span>
-                  <span id="shippingCountBadge" style="display:none;font-size:.7rem;font-weight:600;
-                        background:#f3f4f6;color:#374151;border-radius:6px;padding:1px 8px;border:1px solid #e5e7eb">0 วิธี</span>
+                  <span class="fw-semibold" style="font-size:.9rem;color:var(--ink)">วิธีการจัดส่ง <span class="text-danger">*</span></span>
+                  <span id="shippingCountBadge" style="display:none;font-size:12px;font-weight:600;
+                        background:var(--surface-subtle);color:var(--ink-secondary);border-radius:6px;padding:1px 8px;border:1px solid var(--border)">0 วิธี</span>
                 </div>
                 <!-- Active toggle — locked to OFF when no shipping selected -->
-                <span id="activeLockNote" style="display:none;font-size:.72rem;color:#9ca3af;align-items:center;gap:4px">
-                  <i class="bi bi-lock-fill" style="font-size:.65rem"></i>กำหนดวิธีจัดส่งก่อน
+                <span id="activeLockNote" style="display:none;font-size:12px;color:var(--ink-muted);align-items:center;gap:4px">
+                  <i class="bi bi-lock-fill" style="font-size:12px"></i>กำหนดวิธีจัดส่งก่อน
                 </span>
               </div>
               <div id="shippingMethodsCheckboxes"
-                   style="border:1.5px solid #e5e7eb;border-radius:10px;background:#fff;min-height:48px;overflow:hidden">
+                   style="border:1.5px solid var(--border);border-radius:10px;background:#fff;min-height:48px;overflow:hidden">
                 <span class="text-muted small d-block text-center py-3" id="noShippingMsg">
                   <i class="bi bi-truck me-1 opacity-50"></i>ยังไม่มีบริษัทขนส่ง — ไปจัดการที่เมนู ขนส่ง
                 </span>
               </div>
             </div>
-            <div class="col-12" id="saleModeSection" style="border:1.5px solid #e5e7eb;border-radius:10px;padding:12px;background:#fafafa">
-              <label class="form-label fw-semibold" for="saleMode" style="font-size:.9rem;color:#111827">สถานะการขาย</label>
+            <div class="col-12" id="saleModeSection" style="border:1.5px solid var(--border);border-radius:10px;padding:12px;background:#fafafa">
+              <label class="form-label fw-semibold" for="saleMode" style="font-size:.9rem;color:var(--ink)">สถานะการขาย</label>
               <select id="saleMode" class="form-select form-select-sm" onchange="_onSaleModeChange()">
                 <option value="always">เปิดขายทันที</option>
                 <option value="scheduled">ตั้งเวลาเปิดขาย</option>
@@ -315,12 +346,12 @@
                 <div class="col-md-6">
                   <label class="form-label" style="font-size:.78rem">วันที่เริ่มขาย</label>
                   <input type="datetime-local" class="form-control form-control-sm" id="saleStartsAt">
-                  <div class="form-text text-muted" style="font-size:.7rem">ว่าง = เริ่มขายทันที</div>
+                  <div class="form-text text-muted" style="font-size:12px">ว่าง = เริ่มขายทันที</div>
                 </div>
                 <div class="col-md-6">
                   <label class="form-label" style="font-size:.78rem">วันที่สิ้นสุดการขาย</label>
                   <input type="datetime-local" class="form-control form-control-sm" id="saleEndsAt">
-                  <div class="form-text text-muted" style="font-size:.7rem">ว่าง = ไม่มีวันสิ้นสุด</div>
+                  <div class="form-text text-muted" style="font-size:12px">ว่าง = ไม่มีวันสิ้นสุด</div>
                 </div>
               </div>
             </div>
@@ -336,10 +367,10 @@
               </label>
               <div class="d-flex gap-3 align-items-start">
                 <!-- preview square -->
-                <div style="flex-shrink:0;width:96px;height:96px;border-radius:12px;border:1.5px solid var(--border);background:#f3f4f6;overflow:hidden;position:relative">
+                <div style="flex-shrink:0;width:96px;height:96px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface-subtle);overflow:hidden;position:relative">
                   <img id="preview" alt="preview"
                     style="width:100%;height:100%;object-fit:cover;display:block">
-                  <div id="previewEmpty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:1.4rem">
+                  <div id="previewEmpty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink-muted);font-size:1.4rem">
                     <i class="bi bi-image"></i>
                   </div>
                 </div>
@@ -622,7 +653,7 @@
 
         const tdImg = document.createElement('td');
         const thumbWrap = document.createElement('div');
-        thumbWrap.style.cssText = 'position:relative;width:56px;height:56px;border-radius:12px;overflow:hidden;background:#f3f4f6';
+        thumbWrap.style.cssText = 'position:relative;width:56px;height:56px;border-radius:12px;overflow:hidden;background:var(--surface-subtle)';
         const shimEl = document.createElement('div');
         shimEl.className = 'skel';
         shimEl.style.cssText = 'position:absolute;inset:0;height:100%;border-radius:0';
@@ -721,7 +752,7 @@
 
         const tdImg = document.createElement('td');
         const thumbWrap = document.createElement('div');
-        thumbWrap.style.cssText = 'position:relative;width:64px;height:64px;border-radius:12px;overflow:hidden;background:#f3f4f6';
+        thumbWrap.style.cssText = 'position:relative;width:64px;height:64px;border-radius:12px;overflow:hidden;background:var(--surface-subtle)';
         const shimEl = document.createElement('div');
         shimEl.className = 'skel';
         shimEl.style.cssText = 'position:absolute;inset:0;height:100%;border-radius:0;z-index:1';
@@ -817,11 +848,11 @@
         if (sk && typeof sk === 'object') {
           // Mixed: some combinations limited, others unlimited
           sc.className = 'admin-stock stock-chip s-inf';
-          sc.innerHTML = sk.limited + ' ชิ้น + <i class="bi bi-infinity" style="font-size:.65rem"></i>';
+          sc.innerHTML = sk.limited + ' ชิ้น + <i class="bi bi-infinity" style="font-size:12px"></i>';
         } else if (sk === -1) {
-          sc.className = 'admin-stock stock-chip s-inf'; sc.innerHTML = '<i class="bi bi-infinity" style="font-size:.65rem"></i>';
+          sc.className = 'admin-stock stock-chip s-inf'; sc.innerHTML = '<i class="bi bi-infinity" style="font-size:12px"></i>';
         } else if (sk === 0) {
-          sc.className = 'admin-stock stock-chip s-zero'; sc.innerHTML = '<i class="bi bi-x-circle" style="font-size:.6rem"></i> หมด';
+          sc.className = 'admin-stock stock-chip s-zero'; sc.innerHTML = '<i class="bi bi-x-circle" style="font-size:12px"></i> หมด';
         } else if (sk <= 5) {
           sc.className = 'admin-stock stock-chip s-low'; sc.textContent = sk + ' ชิ้น';
         } else {
@@ -843,19 +874,19 @@
         const statusBadge = document.createElement('span');
         if (saleState === 'disabled') {
           statusBadge.className = 'admin-status disabled';
-          statusBadge.innerHTML = '<i class="bi bi-dash-circle" style="font-size:.6rem"></i> ปิดขาย';
+          statusBadge.innerHTML = '<i class="bi bi-dash-circle" style="font-size:12px"></i> ปิดขาย';
         } else if (saleState === 'invalid') {
           statusBadge.className = 'admin-status invalid';
-          statusBadge.innerHTML = '<i class="bi bi-exclamation-triangle" style="font-size:.6rem"></i> ไม่พร้อมขาย';
+          statusBadge.innerHTML = '<i class="bi bi-exclamation-triangle" style="font-size:12px"></i> ไม่พร้อมขาย';
         } else if (saleState === 'expired') {
           statusBadge.className = 'admin-status expired';
-          statusBadge.innerHTML = '<i class="bi bi-x-circle" style="font-size:.6rem"></i> หมดเวลา';
+          statusBadge.innerHTML = '<i class="bi bi-x-circle" style="font-size:12px"></i> หมดเวลา';
         } else if (saleState === 'scheduled') {
           statusBadge.className = 'admin-status scheduled';
-          statusBadge.innerHTML = '<i class="bi bi-clock" style="font-size:.6rem"></i> ตั้งเวลา';
+          statusBadge.innerHTML = '<i class="bi bi-clock" style="font-size:12px"></i> ตั้งเวลา';
         } else {
           statusBadge.className = 'admin-status active';
-          statusBadge.innerHTML = '<i class="bi bi-check-circle" style="font-size:.6rem"></i> เปิดขาย';
+          statusBadge.innerHTML = '<i class="bi bi-check-circle" style="font-size:12px"></i> เปิดขาย';
         }
         tdStatus.appendChild(statusBadge); tr.appendChild(tdStatus);
 
@@ -1126,21 +1157,21 @@
 
     function _showImageSizeAlert(items) {
       const rows = (items || []).slice(0, 6).map(item =>
-        '<div style="display:flex;gap:.55rem;align-items:flex-start;padding:.45rem .55rem;border:1px solid #fee2e2;background:#fff7f7;border-radius:10px;margin-top:.4rem">' +
-          '<i class="bi bi-exclamation-circle-fill" style="color:#dc2626;margin-top:.08rem"></i>' +
-          '<div><div style="font-weight:700;color:#111827;font-size:.86rem">' + item.label + '</div>' +
-          '<div style="color:#6b7280;font-size:.78rem;line-height:1.45">ขนาดไฟล์ ' + _formatBytes(item.size) + ' เกินขีดจำกัด ' + _formatBytes(PRODUCT_IMAGE_MAX_BYTES) + '</div></div>' +
+        '<div style="display:flex;gap:.55rem;align-items:flex-start;padding:.45rem .55rem;border:1px solid var(--danger-bg);background:#fff7f7;border-radius:10px;margin-top:.4rem">' +
+          '<i class="bi bi-exclamation-circle-fill" style="color:var(--danger);margin-top:.08rem"></i>' +
+          '<div><div style="font-weight:700;color:var(--ink);font-size:.86rem">' + item.label + '</div>' +
+          '<div style="color:var(--ink-muted);font-size:.78rem;line-height:1.45">ขนาดไฟล์ ' + _formatBytes(item.size) + ' เกินขีดจำกัด ' + _formatBytes(PRODUCT_IMAGE_MAX_BYTES) + '</div></div>' +
         '</div>'
       ).join('');
       const more = items.length > 6
-        ? '<div style="font-size:.78rem;color:#6b7280;margin-top:.55rem">และมีรูปภาพเพิ่มเติมอีก ' + (items.length - 6) + ' รายการที่ต้องปรับขนาด</div>'
+        ? '<div style="font-size:.78rem;color:var(--ink-muted);margin-top:.55rem">และมีรูปภาพเพิ่มเติมอีก ' + (items.length - 6) + ' รายการที่ต้องปรับขนาด</div>'
         : '';
       return Swal.fire({
         icon: 'warning',
         title: 'รูปภาพมีขนาดใหญ่เกินไป',
         html:
           '<div style="text-align:left">' +
-            '<div style="font-size:.86rem;color:#6b7280;line-height:1.6;margin-bottom:.45rem">โปรดลดขนาดไฟล์รูปภาพก่อนบันทึกสินค้า ระบบรองรับไฟล์ละไม่เกิน ' + _formatBytes(PRODUCT_IMAGE_MAX_BYTES) + '</div>' +
+            '<div style="font-size:.86rem;color:var(--ink-muted);line-height:1.6;margin-bottom:.45rem">โปรดลดขนาดไฟล์รูปภาพก่อนบันทึกสินค้า ระบบรองรับไฟล์ละไม่เกิน ' + _formatBytes(PRODUCT_IMAGE_MAX_BYTES) + '</div>' +
             rows + more +
           '</div>',
         confirmButtonText: 'รับทราบ',
@@ -1457,11 +1488,11 @@
     }
 
     function _toggleHtml(cls, gi, buttons, active) {
-      return '<div class="' + cls + '-toggle" data-vi="' + gi + '" style="display:inline-flex;flex-shrink:0;border:1px solid #d1d5db;border-radius:8px;overflow:hidden;background:#f9fafb">'
+      return '<div class="' + cls + '-toggle" data-vi="' + gi + '" style="display:inline-flex;flex-shrink:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface-subtle)">'
         + buttons.map((b, i) => {
             const on = b.val === active;
             return '<button type="button" class="' + cls + '-btn' + (on ? ' active' : '') + '" data-vi="' + gi + '" data-val="' + b.val + '" title="' + escHtml(b.title || '') + '"'
-              + ' style="display:inline-flex;align-items:center;gap:5px;padding:4px 11px;font-size:.78rem;font-weight:600;border:none;' + (i ? 'border-left:1px solid #d1d5db;' : '')
+              + ' style="display:inline-flex;align-items:center;gap:5px;padding:4px 11px;font-size:.78rem;font-weight:600;border:none;' + (i ? 'border-left:1px solid var(--border);' : '')
               + 'background:' + (on ? '#111827' : 'transparent') + ';color:' + (on ? '#fff' : '#6b7280') + ';cursor:pointer;transition:background .15s,color .15s;white-space:nowrap">'
               + '<i class="bi ' + b.icon + '" style="font-size:.8rem"></i>' + b.label + '</button>';
           }).join('')
@@ -1537,7 +1568,7 @@
 
             // Thumb (48×48)
             const thumbWrap = document.createElement('div');
-            thumbWrap.style.cssText = 'width:48px;height:48px;border-radius:8px;border:1px solid #dee2e6;flex-shrink:0;position:relative;overflow:hidden;background:#f3f4f6;cursor:pointer';
+            thumbWrap.style.cssText = 'width:48px;height:48px;border-radius:8px;border:1px solid #dee2e6;flex-shrink:0;position:relative;overflow:hidden;background:var(--surface-subtle);cursor:pointer';
             thumbWrap.dataset.triggerVariantImg = gi + '-' + oi;
             thumbWrap.title = 'คลิกเพื่อเปลี่ยนรูป';
 
@@ -1567,7 +1598,7 @@
               }
               thumbWrap.appendChild(imgEl);
             } else {
-              thumbWrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#9ca3af"><i class="bi bi-image" style="font-size:1.1rem"></i></div>';
+              thumbWrap.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--ink-muted)"><i class="bi bi-image" style="font-size:1.1rem"></i></div>';
             }
             topRow.appendChild(thumbWrap);
 
@@ -1706,7 +1737,7 @@
           + '</tr>';
       });
       html += '</tbody></table></div>'
-        + '<div class="text-muted mt-1" style="font-size:.72rem">ถ้าเว้นช่องสต็อกว่างไว้ แบบนั้นจะขายได้ไม่จำกัด · ราคาพิเศษจะใช้แทนราคาตามสูตรเฉพาะแบบนั้น'
+        + '<div class="text-muted mt-1" style="font-size:12px">ถ้าเว้นช่องสต็อกว่างไว้ แบบนั้นจะขายได้ไม่จำกัด · ราคาพิเศษจะใช้แทนราคาตามสูตรเฉพาะแบบนั้น'
         + ' · ถ้าเว้นช่องน้ำหนักว่างไว้ ระบบจะใช้น้ำหนักของสินค้าแทน</div>';
       wrap.innerHTML = html;
     }
@@ -1721,7 +1752,7 @@
       if (!priceHintEl) {
         priceHintEl = document.createElement('div');
         priceHintEl.id = 'variantPriceHint';
-        priceHintEl.style.cssText = 'font-size:.72rem;color:#64748B;margin-top:3px;display:none';
+        priceHintEl.style.cssText = 'font-size:12px;color:var(--ink-muted);margin-top:3px;display:none';
         const priceCol = document.getElementById('priceCol');
         if (priceCol) priceCol.appendChild(priceHintEl);
       }
@@ -1729,7 +1760,7 @@
       if (!hintEl) {
         hintEl = document.createElement('div');
         hintEl.id = 'variantLevelHint';
-        hintEl.style.cssText = 'font-size:.72rem;color:#64748B;margin-top:3px;display:none';
+        hintEl.style.cssText = 'font-size:12px;color:var(--ink-muted);margin-top:3px;display:none';
         hintEl.innerHTML = '<i class="bi bi-info-circle me-1"></i>กำหนดสต็อกแยกแต่ละแบบได้ในตารางด้านล่าง';
         const stockCol = document.getElementById('stockCol');
         if (stockCol) stockCol.appendChild(hintEl);
@@ -1981,7 +2012,7 @@
         card.style.cssText = 'width:84px';
 
         const imgWrap = document.createElement('div');
-        imgWrap.style.cssText = 'width:84px;height:84px;border-radius:10px;border:1px solid var(--border);overflow:hidden;position:relative;background:#f3f4f6';
+        imgWrap.style.cssText = 'width:84px;height:84px;border-radius:10px;border:1px solid var(--border);overflow:hidden;position:relative;background:var(--surface-subtle)';
 
         const shimmer = document.createElement('div');
         shimmer.className = 'skel';
@@ -2016,7 +2047,7 @@
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'btn btn-danger position-absolute top-0 end-0 d-flex align-items-center justify-content-center p-0';
-        rm.style.cssText = 'width:22px;height:22px;border-radius:50%;font-size:10px;transform:translate(6px,-6px);z-index:3';
+        rm.style.cssText = 'width:22px;height:22px;border-radius:50%;font-size:12px;transform:translate(6px,-6px);z-index:3';
         rm.innerHTML = '<i class="bi bi-x-lg"></i>';
         rm.onclick = (idx => () => { extraImagesState.splice(idx, 1); renderExtraImgStrip(); })(i);
 
@@ -2604,11 +2635,11 @@
       noMsg && (noMsg.style.display = 'none');
 
       // Tab row
-      let html = `<div style="border-bottom:1px solid #e5e7eb;display:flex;flex-wrap:wrap;gap:0">`;
+      let html = `<div style="border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:0">`;
       companies.forEach(c => {
         html += `<button type="button" class="shipping-tab-btn" data-cid="${escHtml(c.id)}"
           style="padding:.55rem 1rem;font-size:.82rem;font-weight:600;background:none;border:none;
-                 border-bottom:2px solid transparent;color:#6b7280;cursor:pointer;white-space:nowrap"
+                 border-bottom:2px solid transparent;color:var(--ink-muted);cursor:pointer;white-space:nowrap"
           >${escHtml(c.name)}</button>`;
       });
       html += '</div>';
@@ -2619,9 +2650,9 @@
         html += `<div class="shipping-method-panel" data-cid="${escHtml(c.id)}" style="display:none;padding:.75rem 1rem">`;
         methods.forEach(m => {
           const modeTag = m.mode === 'weight'
-            ? '<span style="background:#f3f4f6;color:#6b7280;border-radius:4px;padding:1px 6px;font-size:.67rem;font-weight:600;margin-left:4px">ตามน้ำหนัก</span>'
-            : '<span style="background:#f3f4f6;color:#6b7280;border-radius:4px;padding:1px 6px;font-size:.67rem;font-weight:600;margin-left:4px">เหมาจ่าย</span>';
-          html += `<label class="d-flex align-items-center gap-2 py-1" style="cursor:pointer;font-size:.85rem;color:#111827">
+            ? '<span style="background:var(--surface-subtle);color:var(--ink-muted);border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600;margin-left:4px">ตามน้ำหนัก</span>'
+            : '<span style="background:var(--surface-subtle);color:var(--ink-muted);border-radius:4px;padding:1px 6px;font-size:12px;font-weight:600;margin-left:4px">เหมาจ่าย</span>';
+          html += `<label class="d-flex align-items-center gap-2 py-1" style="cursor:pointer;font-size:.85rem;color:var(--ink)">
             <input type="checkbox" class="form-check-input m-0 flex-shrink-0"
                    id="shm_${escHtml(m.id)}" value="${escHtml(m.id)}"
                    name="allowed_shipping_ids" data-company="${escHtml(c.id)}"

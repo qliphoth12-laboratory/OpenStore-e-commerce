@@ -12,17 +12,17 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <style>
-    .upload-zone{border:2px dashed #d1d5db;border-radius:12px;padding:1.5rem 1rem;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+    .upload-zone{border:2px dashed var(--border);border-radius:12px;padding:1.5rem 1rem;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
     .upload-zone:hover,.upload-zone.drag-over{border-color:#6366f1;background:#f5f3ff}
     .upload-zone input[type="file"]{display:none}
-    .preview-wrap{position:relative;border-radius:12px;overflow:hidden;background:#f1f5f9;min-height:200px;cursor:crosshair;user-select:none}
-    .preview-wrap.empty{border:2px dashed #d1d5db;display:flex;align-items:center;justify-content:center}
+    .preview-wrap{position:relative;border-radius:12px;overflow:hidden;background:var(--surface-subtle);min-height:200px;cursor:crosshair;user-select:none}
+    .preview-wrap.empty{border:2px dashed var(--border);display:flex;align-items:center;justify-content:center}
     .preview-wrap img.bg-img{display:block;width:100%}
     .preview-wrap .qr-drag{position:absolute;transform:translate(-50%,-50%);cursor:move;border:2px dashed rgba(255,255,255,.85);border-radius:6px;box-shadow:0 0 0 1.5px rgba(0,0,0,.25)}
     .preview-wrap .qr-drag img{width:100%;height:100%;display:block;border-radius:4px}
-    .pill{border-radius:999px}
+    .pill { border-radius: var(--radius, 6px); }
     .fw-semibold{font-weight:600!important}
-    .section-label{font-size:.72rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#6b7280;margin-bottom:.6rem}
+    .section-label{font-size:12px;font-weight:700;letter-spacing: normal;text-transform: none;color:var(--ink-muted);margin-bottom:.6rem}
     @keyframes shimmer-preview {
       0%   { background-position: -800px 0; }
       100% { background-position:  800px 0; }
@@ -41,6 +41,45 @@
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
 <?!= include('admin-shared') ?>
+<style>
+/* Page-specific visual refinements; behavior and copy remain in place. */
+main .panel {
+  box-shadow:none
+}
+.section-label {
+  padding-bottom:var(--space-2);
+  border-bottom:1px solid var(--border)
+}
+.section-label>i {
+  display:none
+}
+.upload-zone {
+  border-radius:6px;
+  border-color:var(--border);
+  background:var(--surface-subtle)
+}
+.upload-zone:hover,.upload-zone.drag-over {
+  border-color:var(--focus);
+  background:var(--info-bg)
+}
+.preview-wrap {
+  border-radius:6px;
+  border-color:var(--border)
+}
+main .small.text-muted {
+  color:var(--ink-secondary)!important;
+  font-size:13px
+}
+@media(max-width:575.98px) {
+  main .panel {
+    padding:var(--space-4)!important
+  }
+  .preview-wrap {
+    max-width:100%
+  }
+}
+</style>
+
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
@@ -107,9 +146,9 @@
             </div>
 
             <!-- QR verify panel -->
-            <div id="ppVerifyPanel" class="d-none mb-3 p-3" style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:12px;text-align:center">
+            <div id="ppVerifyPanel" class="d-none mb-3 p-3" style="background:var(--surface-subtle);border:1px solid var(--border);border-radius:12px;text-align:center">
               <div class="section-label mb-2"><i class="bi bi-qr-code me-1"></i>ตรวจสอบ QR PromptPay</div>
-              <div id="ppVerifyQr" style="width:160px;height:160px;display:block;margin:0 auto;overflow:hidden;border-radius:8px;border:1px solid #e5e7eb"></div>
+              <div id="ppVerifyQr" style="width:160px;height:160px;display:block;margin:0 auto;overflow:hidden;border-radius:8px;border:1px solid var(--border)"></div>
               <div class="mt-2 small text-muted"><i class="bi bi-phone me-1"></i>สแกนด้วยแอปธนาคารเพื่อตรวจสอบชื่อบัญชีก่อนบันทึก</div>
             </div>
 
@@ -119,9 +158,9 @@
 
             <div class="upload-zone mb-2" id="bgUploadZone" onclick="document.getElementById('bgFileInput').click()">
               <input type="file" id="bgFileInput" accept="image/*" onchange="onBgFileSelected(this)">
-              <i class="bi bi-cloud-arrow-up" style="font-size:2rem;color:#9ca3af;display:block;margin-bottom:.5rem"></i>
+              <i class="bi bi-cloud-arrow-up" style="font-size:2rem;color:var(--ink-muted);display:block;margin-bottom:.5rem"></i>
               <div style="font-size:.85rem;color:var(--muted)">คลิกหรือลากไฟล์มาวาง</div>
-              <div style="font-size:.75rem;color:#9ca3af;margin-top:.2rem">PNG, JPG • แนะนำอัตราส่วน 4:3 หรือ 1:1</div>
+              <div style="font-size:.75rem;color:var(--ink-muted);margin-top:.2rem">PNG, JPG • แนะนำอัตราส่วน 4:3 หรือ 1:1</div>
             </div>
 
             <div id="bgCurrentRow" class="d-none d-flex align-items-center gap-2 mb-2 p-2 bg-light rounded">
@@ -152,11 +191,11 @@
             </div>
             <div class="d-flex gap-3 mb-3">
               <div class="flex-grow-1">
-                <div class="text-muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.05em">ตำแหน่ง X</div>
+                <div class="text-muted" style="font-size:12px;text-transform: none;letter-spacing: normal">ตำแหน่ง X</div>
                 <div class="fw-semibold" id="qrXDisplay">50%</div>
               </div>
               <div class="flex-grow-1">
-                <div class="text-muted" style="font-size:.72rem;text-transform:uppercase;letter-spacing:.05em">ตำแหน่ง Y</div>
+                <div class="text-muted" style="font-size:12px;text-transform: none;letter-spacing: normal">ตำแหน่ง Y</div>
                 <div class="fw-semibold" id="qrYDisplay">50%</div>
               </div>
             </div>
@@ -175,7 +214,7 @@
             <div id="previewWrap" class="preview-wrap empty">
               <div id="previewLoadShimmer" class="preview-shimmer-bg" style="display:none"></div>
               <img id="previewBgImg" class="bg-img d-none" src="" alt="background">
-              <div id="previewEmpty" class="text-center p-4" style="color:#9ca3af">
+              <div id="previewEmpty" class="text-center p-4" style="color:var(--ink-muted)">
                 <i class="bi bi-image" style="font-size:3rem;display:block;margin-bottom:.75rem;opacity:.3"></i>
                 <div class="small">อัปโหลดรูปภาพพื้นหลัง<br>เพื่อดูตัวอย่าง</div>
               </div>
@@ -546,16 +585,16 @@
 
       const quotaLeft = otpReq.remainingQuota;
       const quotaHtml = (quotaLeft !== undefined)
-        ? '<br><span style="font-size:.78rem;color:#9ca3af"><i class="bi bi-envelope me-1"></i>โควต้าการส่ง OTP เหลืออีก <strong style="color:#374151">' + quotaLeft + '</strong> ครั้ง</span>'
+        ? '<br><span style="font-size:.78rem;color:var(--ink-muted)"><i class="bi bi-envelope me-1"></i>โควต้าการส่ง OTP เหลืออีก <strong style="color:var(--ink-secondary)">' + quotaLeft + '</strong> ครั้ง</span>'
         : '';
 
       const result = await Swal.fire({
         title: 'ยืนยันตัวตน',
         html: 'ส่งรหัส OTP ไปที่ <strong>' + otpReq.maskedEmail + '</strong> แล้ว<br>' +
-              '<span style="font-size:.82rem;color:#6b7280">รหัสมีอายุ 10 นาที</span>' + quotaHtml,
+              '<span style="font-size:.82rem;color:var(--ink-muted)">รหัสมีอายุ 10 นาที</span>' + quotaHtml,
         input: 'text',
         inputPlaceholder: 'กรอกรหัส 6 หลัก',
-        inputAttributes: { maxlength:'6', style:'text-align:center;letter-spacing:.4em;font-size:1.5rem;font-weight:700' },
+        inputAttributes: { maxlength:'6', style:'text-align:center;letter-spacing: normal;font-size:1.5rem;font-weight:700' },
         confirmButtonText: 'ยืนยัน',
         cancelButtonText: 'ยกเลิก',
         showCancelButton: true,

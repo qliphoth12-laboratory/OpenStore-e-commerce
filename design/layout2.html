@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storefront Layouts 2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<style>
+  /* layout2 — แบบร่างชุดที่ 2 (ยังไม่ได้ใส่ในหน้าร้าน)
+     กติกา: ทุกสีของทุกแบบอ่านจากตัวแปรเดียวกับที่ applyTheme ตั้งจากการตั้งค่า edit-store
+     (--bg --text --header-* --navbtn-* --banner-* --cta-* --add-* --sidebar-* --products-title --sort-*
+      --card-* --price --old-price --promo-sale-color --card-cd-* --promo-badge-* --promo-container-* --footer-*)
+     แต่ละแบบประกาศ "ค่าเริ่มต้น" ของตัวแปรเหล่านี้ที่ .l-x — ค่าที่ร้านตั้งไว้ทับได้เสมอ
+     รูปทั้งหมดมาจาก config: logoImage / bannerImage / bgImage, แท็กสินค้ามาจาก productTags */
+  :root { --font: 'IBM Plex Sans Thai', system-ui, sans-serif; --font-serif: 'Noto Serif Thai', Georgia, serif; --ease-out: cubic-bezier(.16, 1, .3, 1); }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  img { display: block; max-width: 100%; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 3px; border-radius: 4px; }
+  .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .price, .old, .count, .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- ส่วนกลางของทุกแบบ (สีจากตัวแปร theme เท่านั้น) ---------- */
+  .layout {
+    display: none; min-height: 100vh; color: var(--text);
+    background-color: var(--bg); background-image: var(--bg-image, none); background-size: var(--bg-size, cover);
+    background-position: var(--bg-position, center); background-repeat: var(--bg-repeat, no-repeat); background-attachment: var(--bg-attachment, scroll);
+    /* เส้นแบ่ง/พื้นรอง คำนวณจากสีตัวอักษรของร้าน */
+    --line: color-mix(in srgb, var(--text) 12%, transparent);
+    --line-strong: color-mix(in srgb, var(--text) 24%, transparent);
+    --soft: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  ::selection { background: color-mix(in srgb, var(--accent, #888) 30%, transparent); }
+  body[data-layout="m"] .l-m, body[data-layout="c"] .l-c, body[data-layout="g"] .l-g, body[data-layout="s"] .l-s, body[data-layout="n"] .l-n { display: block; }
+  .wrap { width: min(100% - 48px, var(--max, 1280px)); margin-inline: auto; }
+  .logo-img { flex: none; border-radius: 50%; background: #fff var(--logo-img) center 28% / cover no-repeat; }
+  .cut-b { position: absolute; inset: 0 0 auto 0; z-index: -2; width: 100%; height: 125%; object-fit: cover; object-position: 50% 0; }
+
+  /* header + ปุ่มของแถม/คำสั่งซื้อ/ตะกร้า */
+  .head { position: sticky; top: 0; z-index: 20; background: var(--header-bg); color: var(--header-text); border-bottom: 1px solid var(--line); }
+  .head .wrap { display: flex; align-items: center; gap: 20px; min-height: 68px; }
+  .head-link { display: inline-flex; align-items: center; min-height: 32px; font-size: .88rem; color: var(--header-text); transition: color .2s; }
+  .head-link:hover { color: var(--header-link-hover); }
+  .nav-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 999px; font-size: .88rem;
+    background: var(--navbtn-bg-rgba); color: var(--navbtn-text); border: var(--navbtn-border-w) solid var(--navbtn-border); transition: background-color .2s, color .2s, border-color .2s; }
+  .nav-btn:hover { background: var(--navbtn-hover-bg-rgba); color: var(--navbtn-hover-text); border: var(--navbtn-hover-border-w, var(--navbtn-border-w)) solid var(--navbtn-hover-border); }
+  .nav-btn i { font-size: 1.05rem; }
+  .nav-btn .lbl { white-space: nowrap; }
+  @media (max-width: 991.98px) { .nav-btn { padding: 0; width: 44px; } .nav-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+  .nav-btn .count { position: static; margin-left: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: .66rem; font-weight: 600; line-height: 18px; text-align: center; background: var(--navbtn-text); color: var(--bg); }
+
+  /* แบนเนอร์ + CTA */
+  .banner-title { color: var(--banner-title); }
+  .banner-sub { color: var(--banner-sub); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 22px; font-size: .9rem; font-weight: 500; white-space: nowrap; border-radius: var(--btn-radius, 8px); transition: background-color .2s, color .2s, border-color .2s; }
+  .cta { background: var(--cta-bg-rgba); color: var(--cta-text); border: var(--cta-border-w) solid var(--cta-border); }
+  .cta:hover { background: var(--cta-hover-bg-rgba); color: var(--cta-hover-text); border: var(--cta-hover-border-w, var(--cta-border-w)) solid var(--cta-hover-border); }
+  .mask { position: absolute; inset: 0; z-index: -1; background: var(--banner-mask); pointer-events: none; }
+
+  /* โปรไฟล์ร้าน */
+  .shop-name { color: var(--sidebar-name-color); }
+  .shop-desc { color: var(--sidebar-desc-color); }
+  .pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 999px;
+    background: var(--sidebar-pill-bg); color: var(--sidebar-pill-color); border: 1px solid var(--sidebar-pill-border-color); transition: color .2s, border-color .2s; }
+  .pill:hover { color: var(--sidebar-pill-hover-text); border-color: var(--sidebar-pill-color); }
+  .socials { display: flex; gap: 8px; }
+
+  /* หัวข้อรายการสินค้า + เรียงลำดับ */
+  .products-title { margin: 0; line-height: 1.2; color: var(--products-title); }
+  .sort { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; font-size: .86rem; border-radius: var(--btn-radius, 8px);
+    background: var(--sort-bg-rgba); color: var(--sort-text); border: 1px solid var(--line-strong); transition: color .2s; }
+  .sort:hover { color: var(--sort-hover-text); }
+  .seg a { color: color-mix(in srgb, var(--sort-text) 68%, transparent); border-bottom: 2px solid transparent; transition: color .2s; }
+  .seg a:hover { color: var(--sort-hover-text); }
+  .seg a[aria-current="page"] { color: var(--sort-text); border-color: var(--sort-active-bg); font-weight: 600; }
+
+  /* ===== การ์ดสินค้า — โครงเดียวกับ .product-card ของหน้าร้าน (design/index.html) =====
+     ทุกแบบใช้ชิ้นส่วนนี้ครบ: padding ภายใน, ชื่อ, คำอธิบาย 1 บรรทัด, ราคา, ช่องนับถอยหลัง (สูงคงที่), ปุ่มดูรายละเอียด
+     แต่ละแบบเปลี่ยนได้แค่สัดส่วนรูป / การจัดข้อความ / ค่าเริ่มต้นของสี — ห้ามตัดชิ้นส่วนหรือ padding */
+  .pcard { position: relative; display: flex; flex-direction: column; height: 100%; padding: var(--card-pad, 8px); overflow: hidden;
+    background: var(--card-bg-rgba); border: var(--card-border-w) solid var(--card-border); border-radius: var(--card-radius, 14px);
+    transition: background-color .25s, border-color .25s; }
+  .pcard:hover { background: var(--card-hover-bg-rgba); border-color: var(--card-hover-border); }
+  .pcard .media { position: relative; overflow: hidden; aspect-ratio: var(--media-ratio, 1); cursor: pointer;
+    border-radius: var(--media-radius, max(0px, calc(var(--card-radius, 14px) - 6px))); background: var(--soft); }
+  .pcard .media img { width: 100%; height: 100%; object-fit: cover; transition: transform .9s var(--ease-out); }
+  .pcard:hover .media img { transform: scale(1.035); }
+  .pbody { display: flex; flex-direction: column; gap: var(--body-gap, 4px); flex: 1; padding: var(--body-pad, 12px 6px 4px); text-align: var(--body-align, left); }
+  .pcard h3 { margin: 0; color: var(--card-title); font-family: var(--title-font, inherit); font-size: var(--title-size, .96rem); font-weight: var(--title-weight, 600); line-height: 1.4;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pcard .desc { margin: 0; color: var(--card-desc); font-size: var(--desc-size, .8rem); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .prow { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; justify-content: var(--row-justify, flex-start); }
+  .price { color: var(--price); font-size: var(--price-size, 1.1rem); font-weight: var(--price-weight, 700); }
+  .price.sale { color: var(--promo-sale-color); }
+  .old { color: var(--old-price); text-decoration: line-through; font-size: .82rem; font-weight: 400; }
+  .pfoot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
+  .dl-slot { min-height: 28px; display: flex; align-items: center; }
+  .dl { display: flex; align-items: center; justify-content: var(--row-justify, flex-start); gap: 6px; width: 100%; min-height: 28px; padding: 5px 10px; border-radius: var(--dl-radius, 999px); font-size: .76rem;
+    background: var(--card-cd-bg); color: var(--card-cd-text); border: 1px dashed color-mix(in srgb, var(--card-cd-text) 40%, transparent); }
+  .dl i { flex: none; color: var(--card-cd-icon); }
+  .dl span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl b { font-weight: 700; }
+  .details { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: var(--details-h, 42px); border-radius: var(--details-radius, 999px);
+    font-size: var(--details-size, .88rem); font-weight: 600; letter-spacing: var(--details-track, 0); white-space: nowrap;
+    background: var(--add-bg-rgba); color: var(--add-text); border: var(--add-border-w) solid var(--add-border); transition: background-color .2s, color .2s, border-color .2s; }
+  .pcard:hover .details, .pcard:focus-visible .details { background: var(--add-hover-bg-rgba); color: var(--add-hover-text); border: var(--add-hover-border-w, var(--add-border-w)) solid var(--add-hover-border); }
+  .details.is-off, .pcard:hover .details.is-off { opacity: .5; background: var(--add-bg-rgba); color: var(--add-text); border: var(--add-border-w) solid var(--add-border); }
+  .off { position: absolute; top: 10px; right: 10px; z-index: 2; padding: 6px 10px; font-size: .74rem; font-weight: 700; line-height: 1;
+    background: var(--promo-badge-bg); color: var(--promo-badge-text); border-radius: var(--promo-badge-radius); }
+  .tag { position: absolute; top: 10px; left: 10px; z-index: 2; padding: 6px 10px; font-size: .7rem; font-weight: 700; line-height: 1;
+    border-radius: 999px; background: var(--tag-bg); color: var(--tag-text); }
+  .sold { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: color-mix(in srgb, #000 30%, transparent); }
+  .sold span { padding: 8px 14px; border-radius: 999px; font-size: .84rem; font-weight: 700; background: rgba(12, 11, 16, .78); color: #fff; }
+  .oos .media img { filter: grayscale(1) brightness(.85); }
+  /* ตัวเลือกการจัดวาง (variant) — เปลี่ยนแค่การเรียงข้อความ */
+  .pcard.v-split .ptop { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .pcard.v-split .ptop h3 { min-height: 0; }
+  .pcard.v-split .ptop .prow { flex-direction: column; align-items: flex-end; gap: 0; flex: none; }
+
+
+  /* ===== การ์ดของแต่ละแบบ — ชิ้นส่วนเหมือนกันทุกแบบ ต่างกันที่สัดส่วน ระยะ ตัวอักษร และทรงปุ่ม ===== */
+  /* M · การ์ดกะทัดรัดแบบมาร์เก็ตเพลส: รูปชิดขอบ ข้อความเล็ก ปุ่มเตี้ยเส้นขอบ */
+  .l-m { --card-pad: 0px; --media-radius: 0; --body-pad: 12px 14px 14px; --title-size: .9rem; --title-weight: 500; --desc-size: .76rem;
+    --price-size: 1.02rem; --details-h: 36px; --details-radius: 8px; --details-size: .8rem; --dl-radius: 6px; }
+  /* C · ภาพยนตร์: รูป 4:5 เต็มขอบ ไม่มีมุมโค้ง ตัวอักษรเซอริฟกึ่งกลาง ปุ่มเหลี่ยมเส้นบาง */
+  .l-c { --card-pad: 0px; --media-radius: 0; --body-pad: 20px 18px 18px; --body-align: center; --row-justify: center; --body-gap: 6px;
+    --title-font: var(--font-serif); --title-size: 1.02rem; --title-weight: 500; --desc-size: .78rem; --price-size: .98rem; --price-weight: 500;
+    --details-h: 44px; --details-radius: 0; --details-size: .8rem; --details-track: .06em; --dl-radius: 0; }
+  /* G · แกลเลอรี: การ์ดขาวมุมโค้ง รูปมีขอบใน ปุ่มแคปซูลเส้นขอบ */
+  .l-g { --card-pad: 10px; --media-radius: 12px; --body-pad: 14px 6px 4px; --title-size: .96rem; --title-weight: 600;
+    --details-h: 42px; --details-radius: 999px; }
+  /* S · สตูดิโอ: รูป 3:4 เต็มขอบ ชื่อซ้ายราคาขวา ปุ่มเหลี่ยมเส้นขอบ */
+  .l-s { --card-pad: 0px; --media-radius: 0; --body-pad: 16px 16px 16px; --title-font: var(--font-serif); --title-size: 1rem; --title-weight: 500;
+    --price-size: 1rem; --price-weight: 600; --details-h: 40px; --details-radius: 2px; --details-size: .82rem; --dl-radius: 2px; }
+  /* N · ถนนกลางคืน: รูปเต็มขอบบน ข้อความบนพื้นการ์ดมืด ปุ่มโค้งเล็ก */
+  .l-n { --card-pad: 0px; --media-radius: 0; --body-pad: 14px 16px 16px; --title-size: .95rem; --details-h: 40px; --details-radius: 10px; --details-size: .84rem; --dl-radius: 8px; }
+  @media (max-width: 600px) {
+    .l-m, .l-n { --body-pad: 10px 10px 12px; }
+    .l-c { --body-pad: 14px 10px 12px; --title-size: .92rem; }
+    .l-s { --body-pad: 12px 10px 12px; --title-size: .92rem; }
+    .l-g { --card-pad: 8px; --body-pad: 10px 4px 4px; }
+    .l-m, .l-c, .l-g, .l-s, .l-n { --details-h: 38px; --details-size: .78rem; }
+  }
+  /* footer */
+  .footer { margin-top: 96px; padding: 36px 0 120px; font-size: .84rem; background: var(--footer-bg); color: var(--footer-text); border-top: 1px solid var(--footer-border); }
+  .footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 28px; }
+  .footer nav { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+  .footer nav a { display: inline-flex; align-items: center; min-height: 32px; color: var(--footer-link); }
+  .footer nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 10px; }
+
+  /* =====================================================================
+     M · MARKETPLACE SHOP — ค่าเริ่มต้น: สว่าง
+     ===================================================================== */
+  .l-m {
+    --bg: #ffffff; --text: #1b1b1f; --accent: #1b1b1f;
+    --header-bg: rgba(255, 255, 255, .94); --header-text: #1b1b1f; --header-link-hover: #000;
+    --navbtn-bg-rgba: transparent; --navbtn-border: #e3e3e8; --navbtn-border-w: 1px; --navbtn-text: #1b1b1f; --navbtn-hover-bg-rgba: #f2f2f4; --navbtn-hover-border: transparent; --navbtn-hover-text: #1b1b1f;
+    --banner-title: #ffffff; --banner-sub: #e4e4ea; --banner-mask: linear-gradient(to right, rgba(0, 0, 0, .66), rgba(0, 0, 0, .2) 70%);
+    --cta-bg-rgba: #ffffff; --cta-border: #ffffff; --cta-border-w: 1px; --cta-text: #1b1b1f; --cta-hover-bg-rgba: #e9e9ee; --cta-hover-border: #e9e9ee; --cta-hover-text: #1b1b1f;
+    --add-bg-rgba: transparent; --add-border: #d4d4da; --add-border-w: 1px; --add-text: #1b1b1f; --add-hover-bg-rgba: #1b1b1f; --add-hover-border: #1b1b1f; --add-hover-text: #fff;
+    --sidebar-name-color: #1b1b1f; --sidebar-desc-color: #5f5f6b; --sidebar-divider-color: #ebebee; --sidebar-pill-bg: transparent; --sidebar-pill-border-color: #d4d4da; --sidebar-pill-color: #1b1b1f; --sidebar-pill-hover-text: #000;
+    --products-title: #1b1b1f; --sort-bg-rgba: transparent; --sort-text: #1b1b1f; --sort-hover-text: #000; --sort-active-bg: #1b1b1f; --sort-active-text: #fff;
+    --card-bg-rgba: #ffffff; --card-border: #e8e8ec; --card-border-w: 1px; --card-title: #1b1b1f; --card-desc: #5f5f6b; --card-hover-bg-rgba: #ffffff; --card-hover-border: #c9c9d1;
+    --price: #1b1b1f; --old-price: #6b6b76; --promo-sale-color: #c8102e; --card-cd-bg: #fdf1f3; --card-cd-icon: #c8102e; --card-cd-text: #a50d26;
+    --promo-badge-bg: #c8102e; --promo-badge-text: #fff; --promo-badge-radius: 4px;
+    --footer-bg: transparent; --footer-text: #5f5f6b; --footer-link: #1b1b1f; --footer-border: #ebebee;
+    --media-radius: 10px;
+    --card-radius: 12px; --media-ratio: 1;
+  }
+  .m-mark { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: .95rem; white-space: nowrap; color: var(--header-text); }
+  .m-mark .logo-img { width: 32px; height: 32px; }
+  .m-search { flex: 1; max-width: 520px; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; border-radius: 22px; font-size: .9rem;
+    background: color-mix(in srgb, var(--header-text) 7%, transparent); color: color-mix(in srgb, var(--header-text) 72%, transparent); }
+  .m-actions { margin-left: auto; display: flex; gap: 4px; }
+  .m-cover { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; min-height: clamp(320px, 34vw, 460px); background: #111; }
+  .m-cover-copy { padding: 40px 0 88px; }
+  .m-cover-copy h1 { margin: 0; max-width: 18ch; font-size: clamp(1.9rem, 3.6vw, 3rem); font-weight: 600; letter-spacing: -.02em; line-height: 1.12; text-wrap: balance; }
+  .m-cover-copy p { margin: 10px 0 22px; font-size: 1rem; }
+  .m-shop { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 24px; align-items: end; margin-top: -56px; position: relative; z-index: 1; }
+  .m-shop .logo-img { width: 132px; height: 132px; border: 5px solid var(--bg); box-shadow: 0 6px 20px -8px rgba(0, 0, 0, .35); }
+  .m-shop-info { padding-bottom: 6px; }
+  .m-shop-info h2 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; }
+  .m-shop-info p { margin: 4px 0 0; font-size: .92rem; }
+  .m-shop-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
+  .m-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 44px 0 20px; border-bottom: 1px solid var(--line); }
+  .m-tabs { display: flex; gap: 28px; overflow-x: auto; }
+  .m-tabs a { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; font-size: .94rem; white-space: nowrap; }
+  .m-tabs .num { font-size: .8rem; font-weight: 400; opacity: .8; }
+  .m-bar .sort { margin-bottom: 8px; }
+  .m-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px 20px; }
+  @media (max-width: 900px) {
+    .m-search, .m-mark span:not(.logo-img) { display: none; }
+    .m-shop { grid-template-columns: 1fr; gap: 12px; margin-top: -48px; }
+    .m-shop .logo-img { width: 96px; height: 96px; border-width: 4px; }
+    .m-shop-info, .m-shop-actions { padding-bottom: 0; }
+    .m-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 14px; }
+    .m-cover-copy { padding: 32px 0 72px; }
+  }
+
+  /* =====================================================================
+     C · CINEMATIC — ค่าเริ่มต้น: มืด เซอริฟ
+     ===================================================================== */
+  .l-c {
+    --bg: #0d0c0f; --text: #f1ede6; --accent: #e8d9b8;
+    --header-bg: linear-gradient(to bottom, rgba(13, 12, 15, .7), transparent); --header-text: #f1ede6; --header-link-hover: #fff;
+    --navbtn-bg-rgba: transparent; --navbtn-border: rgba(241, 237, 230, .3); --navbtn-border-w: 1px; --navbtn-text: #f1ede6; --navbtn-hover-bg-rgba: rgba(255, 255, 255, .1); --navbtn-hover-border: transparent; --navbtn-hover-text: #fff;
+    --banner-title: #f1ede6; --banner-sub: #d3cdc3; --banner-mask: linear-gradient(to top, rgba(13, 12, 15, .5), rgba(13, 12, 15, .2) 60%, rgba(13, 12, 15, .55));
+    --cta-bg-rgba: #f1ede6; --cta-border: #f1ede6; --cta-border-w: 1px; --cta-text: #0d0c0f; --cta-hover-bg-rgba: #e8d9b8; --cta-hover-border: #e8d9b8; --cta-hover-text: #0d0c0f;
+    --add-bg-rgba: transparent; --add-border: rgba(241, 237, 230, .3); --add-border-w: 1px; --add-text: #f1ede6; --add-hover-bg-rgba: #f1ede6; --add-hover-border: #f1ede6; --add-hover-text: #0d0c0f;
+    --sidebar-name-color: #f1ede6; --sidebar-desc-color: #a9a39a; --sidebar-divider-color: rgba(241, 237, 230, .12); --sidebar-pill-bg: transparent; --sidebar-pill-border-color: rgba(241, 237, 230, .28); --sidebar-pill-color: #f1ede6; --sidebar-pill-hover-text: #fff;
+    --products-title: #f1ede6; --sort-bg-rgba: transparent; --sort-text: #f1ede6; --sort-hover-text: #e8d9b8; --sort-active-bg: #e8d9b8; --sort-active-text: #0d0c0f;
+    --card-bg-rgba: #141217; --card-border: transparent; --card-border-w: 0px; --card-title: #f1ede6; --card-desc: #a9a39a; --card-hover-bg-rgba: #1a181d; --card-hover-border: transparent;
+    --price: #e3ded6; --old-price: #a9a39a; --promo-sale-color: #e8d9b8; --card-cd-bg: transparent; --card-cd-icon: #e8d9b8; --card-cd-text: #e8d9b8;
+    --promo-badge-bg: #e8d9b8; --promo-badge-text: #0d0c0f; --promo-badge-radius: 0px;
+    --footer-bg: transparent; --footer-text: #a9a39a; --footer-link: #f1ede6; --footer-border: rgba(241, 237, 230, .12);
+    --btn-radius: 0; --max: 1320px;
+    --card-radius: 0px; --media-ratio: 4 / 5; --details-radius: 0;
+  }
+  .c-head { position: absolute; inset: 0 0 auto; border: 0; }
+  .c-head .wrap { display: grid; grid-template-columns: 1fr auto 1fr; min-height: 80px; }
+  .c-links { display: flex; gap: 26px; }
+  .c-mark { display: flex; align-items: center; gap: 12px; font-family: var(--font-serif); font-size: 1.15rem; font-weight: 500; color: var(--header-text); }
+  .c-mark .logo-img { width: 36px; height: 36px; }
+  .c-actions { justify-self: end; display: flex; gap: 4px; }
+  .c-hero { position: relative; isolation: isolate; overflow: hidden; min-height: min(92vh, 880px); display: flex; align-items: flex-end; padding: 0 0 72px; }
+  .c-hero h1 { margin: 0; max-width: 14ch; font-family: var(--font-serif); font-size: clamp(2.6rem, 6.4vw, 5.6rem); font-weight: 500; line-height: 1.04; letter-spacing: -.02em; text-wrap: balance; }
+  .c-hero p { margin: 18px 0 30px; max-width: 46ch; font-size: 1.05rem; line-height: 1.6; }
+  .c-shop-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 96px 0 36px; }
+  .c-shop-head h2 { font-family: var(--font-serif); font-size: clamp(1.8rem, 3.4vw, 2.6rem); font-weight: 500; }
+  .c-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 48px 22px; }
+  .c-about { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 56px; align-items: center; margin-top: 120px; padding-top: 72px; border-top: 1px solid var(--sidebar-divider-color); }
+  .c-about .portrait { aspect-ratio: 1; background: #fff var(--logo-img) center 25% / cover; }
+  .c-about h2 { margin: 0; font-family: var(--font-serif); font-size: clamp(1.8rem, 3.2vw, 2.4rem); font-weight: 500; }
+  .c-about p { margin: 16px 0 24px; max-width: 46ch; font-size: 1.02rem; line-height: 1.7; }
+  .c-about .pill { border-radius: 0; padding: 0 16px; }
+  @media (max-width: 1100px) { .c-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 900px) {
+    .c-links { display: none; }
+    .c-head .wrap { grid-template-columns: auto 1fr; }
+    .c-mark span:not(.logo-img) { display: none; }
+    .c-hero { min-height: 82vh; padding-bottom: 48px; }
+    .c-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px 14px; }
+    .c-about { grid-template-columns: 1fr; gap: 28px; margin-top: 80px; padding-top: 48px; }
+    .c-about .portrait { max-width: 280px; }
+  }
+
+  /* =====================================================================
+     G · GALLERY — ค่าเริ่มต้น: สว่าง เรียบ
+     ===================================================================== */
+  .l-g {
+    --bg: #fafaf8; --text: #121212; --accent: #121212;
+    --header-bg: #fafaf8; --header-text: #121212; --header-link-hover: #000;
+    --navbtn-bg-rgba: transparent; --navbtn-border: #dcdbd6; --navbtn-border-w: 1px; --navbtn-text: #121212; --navbtn-hover-bg-rgba: #efeeea; --navbtn-hover-border: transparent; --navbtn-hover-text: #121212;
+    --banner-title: #ffffff; --banner-sub: #ececec; --banner-mask: linear-gradient(to top right, rgba(0, 0, 0, .66), rgba(0, 0, 0, .1) 60%);
+    --cta-bg-rgba: #ffffff; --cta-border: #ffffff; --cta-border-w: 1px; --cta-text: #121212; --cta-hover-bg-rgba: #e9e8e4; --cta-hover-border: #e9e8e4; --cta-hover-text: #121212;
+    --add-bg-rgba: transparent; --add-border: #121212; --add-border-w: 1px; --add-text: #121212; --add-hover-bg-rgba: #121212; --add-hover-border: #121212; --add-hover-text: #fff;
+    --sidebar-name-color: #121212; --sidebar-desc-color: #5c5c58; --sidebar-divider-color: #e6e5e1; --sidebar-pill-bg: transparent; --sidebar-pill-border-color: transparent; --sidebar-pill-color: #121212; --sidebar-pill-hover-text: #000;
+    --products-title: #121212; --sort-bg-rgba: transparent; --sort-text: #121212; --sort-hover-text: #000; --sort-active-bg: #121212; --sort-active-text: #fff;
+    --card-bg-rgba: #ffffff; --card-border: #e6e5e1; --card-border-w: 1px; --card-title: #121212; --card-desc: #5c5c58; --card-hover-bg-rgba: #ffffff; --card-hover-border: #b9b7b0;
+    --price: #121212; --old-price: #6a6a65; --promo-sale-color: #b3261e; --card-cd-bg: #f3f2ee; --card-cd-icon: #b3261e; --card-cd-text: #3b3b38;
+    --promo-badge-bg: #b3261e; --promo-badge-text: #fff; --promo-badge-radius: 999px;
+    --promo-container-bg: #121212; --promo-container-text: #fafaf8;
+    --footer-bg: transparent; --footer-text: #5c5c58; --footer-link: #121212; --footer-border: #e6e5e1;
+    --btn-radius: 999px; --media-radius: 12px; --max: 1320px;
+    --card-radius: 18px; --media-ratio: 1;
+  }
+  .g-announce { background: var(--promo-container-bg); color: var(--promo-container-text); font-size: .82rem; }
+  .g-announce .wrap { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; text-align: center; }
+  .g-announce a { display: inline-flex; align-items: center; min-height: 32px; text-decoration: underline; text-underline-offset: 3px; }
+  .g-head .wrap { display: grid; grid-template-columns: 1fr auto 1fr; min-height: 76px; }
+  .g-nav { display: flex; gap: 24px; }
+  .g-mark { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 1.05rem; color: var(--header-text); }
+  .g-mark .logo-img { width: 40px; height: 40px; }
+  .g-mark span:not(.logo-img) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 600px) { .g-mark { max-width: 46vw; font-size: .95rem; } }
+  .g-actions { justify-self: end; display: flex; gap: 4px; }
+  .g-hero { position: relative; isolation: isolate; overflow: hidden; margin-top: 24px; min-height: clamp(380px, 46vw, 620px); display: flex; align-items: flex-end; padding: 48px; border-radius: 16px; }
+  .g-hero h1 { margin: 0; max-width: 16ch; font-size: clamp(2.2rem, 4.6vw, 3.8rem); font-weight: 600; line-height: 1.08; letter-spacing: -.025em; text-wrap: balance; }
+  .g-hero p { margin: 12px 0 26px; font-size: 1.05rem; }
+  .g-about { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 22px 4px; border-bottom: 1px solid var(--sidebar-divider-color); }
+  .g-about p { margin: 0; }
+  .g-shop-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 56px 0 28px; }
+  .g-shop-head h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); font-weight: 600; letter-spacing: -.015em; }
+  .g-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 44px 24px; }
+  @media (max-width: 900px) {
+    .g-nav { display: none; }
+    .g-head .wrap { grid-template-columns: auto 1fr; min-height: 64px; }
+    .g-actions { grid-column: 2; }
+    .g-hero { padding: 28px; min-height: 440px; border-radius: 12px; }
+    .g-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 14px; }
+  }
+
+  /* =====================================================================
+     S · SPLIT STUDIO — ค่าเริ่มต้น: ครีมอบอุ่น
+     ===================================================================== */
+  .l-s {
+    --bg: #f3efe8; --text: #22201c; --accent: #7a3e2b;
+    --header-bg: rgba(243, 239, 232, .94); --header-text: #22201c; --header-link-hover: #7a3e2b;
+    --navbtn-bg-rgba: transparent; --navbtn-border: #cfc6b6; --navbtn-border-w: 1px; --navbtn-text: #22201c; --navbtn-hover-bg-rgba: #22201c; --navbtn-hover-border: #22201c; --navbtn-hover-text: #f3efe8;
+    --banner-title: #22201c; --banner-sub: #625d55; --banner-mask: linear-gradient(to top, rgba(0, 0, 0, .15), transparent 40%);
+    --cta-bg-rgba: #7a3e2b; --cta-border: #7a3e2b; --cta-border-w: 1px; --cta-text: #fbf9f5; --cta-hover-bg-rgba: #5f2f20; --cta-hover-border: #5f2f20; --cta-hover-text: #fbf9f5;
+    --add-bg-rgba: transparent; --add-border: #22201c; --add-border-w: 1px; --add-text: #22201c; --add-hover-bg-rgba: #22201c; --add-hover-border: #22201c; --add-hover-text: #f3efe8;
+    --sidebar-name-color: #22201c; --sidebar-desc-color: #625d55; --sidebar-divider-color: #ddd6ca; --sidebar-pill-bg: transparent; --sidebar-pill-border-color: transparent; --sidebar-pill-color: #22201c; --sidebar-pill-hover-text: #7a3e2b;
+    --products-title: #22201c; --sort-bg-rgba: transparent; --sort-text: #22201c; --sort-hover-text: #7a3e2b; --sort-active-bg: #22201c; --sort-active-text: #f3efe8;
+    --card-bg-rgba: #fbf9f5; --card-border: transparent; --card-border-w: 0px; --card-title: #22201c; --card-desc: #625d55; --card-hover-bg-rgba: #ffffff; --card-hover-border: transparent;
+    --price: #22201c; --old-price: #6e685f; --promo-sale-color: #7a3e2b; --card-cd-bg: #f1ebe1; --card-cd-icon: #7a3e2b; --card-cd-text: #4a453e;
+    --promo-badge-bg: #7a3e2b; --promo-badge-text: #fbf9f5; --promo-badge-radius: 2px;
+    --footer-bg: transparent; --footer-text: #625d55; --footer-link: #22201c; --footer-border: #ddd6ca;
+    --btn-radius: 2px;
+    --card-radius: 2px; --media-ratio: 3 / 4; --details-radius: 2px;
+  }
+  .s-head .wrap { gap: 28px; min-height: 64px; }
+  .s-head .logo-img { display: none; width: 34px; height: 34px; }
+  .s-nav { display: flex; gap: 26px; }
+  .s-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .s-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); min-height: min(86vh, 820px); border-bottom: 1px solid var(--sidebar-divider-color); }
+  .s-copy { display: flex; flex-direction: column; padding: 48px clamp(24px, 5vw, 72px);
+    /* ฝั่งข้อความไม่ได้อยู่บนรูปแบนเนอร์ จึงใช้สีตัวอักษรของหน้า (--text) แทนสีหัวข้อแบนเนอร์ */
+    --banner-title: var(--text); --banner-sub: color-mix(in srgb, var(--text) 72%, var(--bg)); }
+  .s-id { display: flex; align-items: center; gap: 14px; }
+  .s-id .logo-img { width: 56px; height: 56px; }
+  .s-id b { display: block; font-size: 1rem; font-weight: 600; }
+  .s-id span { font-size: .86rem; }
+  .s-id .socials { margin-left: auto; }
+  .s-copy-main { margin-top: auto; padding-top: 48px; }
+  .s-copy h1 { margin: 0; font-family: var(--font-serif); font-size: clamp(2.4rem, 4.8vw, 4.4rem); font-weight: 500; line-height: 1.06; letter-spacing: -.02em; text-wrap: balance; }
+  .s-copy p { margin: 20px 0 32px; max-width: 40ch; font-size: 1.05rem; line-height: 1.65; }
+  .s-visual { position: relative; isolation: isolate; overflow: hidden; background: #111; }
+  .s-shop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 80px 0 32px; }
+  .s-shop-head h2 { font-family: var(--font-serif); font-size: clamp(1.8rem, 3.2vw, 2.4rem); font-weight: 500; }
+  .s-filters { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: .9rem; }
+  .s-filters a { display: inline-flex; align-items: center; min-height: 36px; }
+  .s-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 56px 28px; }
+  .s-mobile-id { display: none; align-items: center; gap: 12px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--sidebar-divider-color); font-size: .88rem; }
+  .s-mobile-id .logo-img { width: 40px; height: 40px; }
+  .s-mobile-id .socials { margin-left: auto; }
+  @media (max-width: 900px) {
+    .s-nav { display: none; }
+    .s-head .logo-img { display: block; }
+    .s-hero { grid-template-columns: 1fr; min-height: 0; }
+    .s-visual { aspect-ratio: 16 / 10; order: -1; }
+    .s-copy { padding: 28px 24px 40px; }
+    .s-id { display: none; }
+    .s-copy-main { padding-top: 0; }
+    .s-mobile-id { display: flex; }
+    .s-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 14px; }
+  }
+
+  /* =====================================================================
+     N · NIGHT STREET — ค่าเริ่มต้น: มืด + ภาพเมืองยามค่ำ (bgImage)
+     ===================================================================== */
+  .l-n {
+    --bg: #0c0b10; --text: #f2f0f5; --accent: #ffd58a;
+    --header-bg: rgba(12, 11, 16, .9); --header-text: #f2f0f5; --header-link-hover: #fff;
+    --navbtn-bg-rgba: transparent; --navbtn-border: rgba(242, 240, 245, .3); --navbtn-border-w: 1px; --navbtn-text: #f2f0f5; --navbtn-hover-bg-rgba: rgba(255, 255, 255, .1); --navbtn-hover-border: transparent; --navbtn-hover-text: #fff;
+    --banner-title: #f2f0f5; --banner-sub: #d7d3de; --banner-mask: linear-gradient(to top, rgba(12, 11, 16, .45), rgba(12, 11, 16, .3) 70%, rgba(12, 11, 16, .7));
+    --cta-bg-rgba: #ffd58a; --cta-border: #ffd58a; --cta-border-w: 1px; --cta-text: #0c0b10; --cta-hover-bg-rgba: #ffe2ad; --cta-hover-border: #ffe2ad; --cta-hover-text: #0c0b10;
+    --add-bg-rgba: transparent; --add-border: rgba(242, 240, 245, .24); --add-border-w: 1px; --add-text: #f2f0f5; --add-hover-bg-rgba: #ffd58a; --add-hover-border: #ffd58a; --add-hover-text: #0c0b10;
+    --sidebar-name-color: #f2f0f5; --sidebar-desc-color: #aaa5b4; --sidebar-divider-color: rgba(242, 240, 245, .24); --sidebar-pill-bg: transparent; --sidebar-pill-border-color: transparent; --sidebar-pill-color: #f2f0f5; --sidebar-pill-hover-text: #ffd58a;
+    --products-title: #f2f0f5; --sort-bg-rgba: transparent; --sort-text: #f2f0f5; --sort-hover-text: #ffd58a; --sort-active-bg: #ffd58a; --sort-active-text: #0c0b10;
+    --card-bg-rgba: #16141c; --card-border: rgba(242, 240, 245, .1); --card-border-w: 1px; --card-title: #f2f0f5; --card-desc: #aaa5b4; --card-hover-bg-rgba: #1d1a24; --card-hover-border: rgba(242, 240, 245, .24);
+    --price: #f2f0f5; --old-price: #aaa5b4; --promo-sale-color: #ffd58a; --card-cd-bg: transparent; --card-cd-icon: #ffd58a; --card-cd-text: #ffd58a;
+    --promo-badge-bg: #ffd58a; --promo-badge-text: #0c0b10; --promo-badge-radius: 6px;
+    --footer-bg: transparent; --footer-text: #aaa5b4; --footer-link: #f2f0f5; --footer-border: rgba(242, 240, 245, .1);
+    --card-radius: 14px; --media-ratio: 1;
+  }
+  .n-head { position: fixed; inset: 0 0 auto; background: transparent; border-color: transparent; transition: background-color .3s, border-color .3s; }
+  .n-head.scrolled { background: var(--header-bg); border-color: var(--line); backdrop-filter: blur(14px); }
+  .n-mini { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--header-text); opacity: 0; transform: translateY(-4px); transition: opacity .3s var(--ease-out), transform .3s var(--ease-out); }
+  .n-head.scrolled .n-mini { opacity: 1; transform: none; }
+  .n-mini .logo-img { width: 32px; height: 32px; }
+  .n-links { margin-left: auto; display: flex; gap: 22px; }
+  .n-actions { display: flex; gap: 4px; }
+  .n-hero { position: relative; isolation: isolate; overflow: hidden; min-height: min(88vh, 860px); display: flex; flex-direction: column; justify-content: flex-end; padding: 120px 0 44px; }
+  .n-hero h1 { margin: 0; max-width: 15ch; font-size: clamp(2.5rem, 6vw, 5rem); font-weight: 600; line-height: 1.05; letter-spacing: -.025em; text-wrap: balance; }
+  .n-hero p { margin: 14px 0 28px; max-width: 44ch; font-size: 1.05rem; }
+  .n-profile { display: flex; align-items: center; gap: 16px; margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--sidebar-divider-color); }
+  .n-profile .logo-img { width: 64px; height: 64px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--sidebar-name-color) 50%, transparent); }
+  .n-profile h2 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+  .n-profile p { margin: 2px 0 0; font-size: .9rem; }
+  .n-profile .socials { margin-left: auto; }
+  .n-shop-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 72px 0 28px; }
+  .n-shop-head h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); font-weight: 600; letter-spacing: -.015em; }
+  .n-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 900px) {
+    .n-links { display: none; }
+    .n-actions { margin-left: auto; }
+    .n-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .n-profile { flex-wrap: wrap; margin-top: 40px; }
+  }
+  @media (max-width: 600px) { .wrap { width: calc(100% - 32px); } .footer .wrap { flex-direction: column; } .nav-btn { min-width: 42px; height: 42px; } }
+
+  /* ---------- แถบเครื่องมือของหน้าทดลอง (ไม่ใช่ส่วนของหน้าร้าน) ---------- */
+  .tools { position: fixed; z-index: 100; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: calc(100vw - 24px); }
+  .tools .bar { display: flex; gap: 2px; padding: 4px; max-width: 100%; overflow-x: auto; border-radius: 999px; background: #111; color: #d6d6d6; box-shadow: 0 12px 32px -10px rgba(0, 0, 0, .55); font-size: .8rem; }
+  .tools button { flex: none; border: 0; background: transparent; padding: 8px 14px; border-radius: 999px; font-weight: 500; white-space: nowrap; color: inherit; }
+  .tools button[aria-pressed="true"] { background: #fff; color: #111; }
+  .tools button:focus-visible { outline-color: #fff; }
+  .tools .bar.theme { font-size: .74rem; }
+  .tools .bar.theme span { align-self: center; padding: 0 8px 0 10px; color: #a6a6a6; white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .pcard:hover .media img { transform: none; }
+    .n-mini { transition: opacity .2s; transform: none; }
+  }
+</style>
+</head>
+<body data-layout="m">
+
+<div class="tools">
+  <div class="bar theme" role="group" aria-label="ทดลองสีจากการตั้งค่าร้าน">
+    <span>สี:</span>
+    <button type="button" data-theme="layout" aria-pressed="true">ค่าเริ่มต้นของแบบ</button>
+    <button type="button" data-theme="shop" aria-pressed="false">สีจริงของร้าน (edit-store)</button>
+    <button type="button" data-theme="test" aria-pressed="false">ทดลองสีอื่น</button>
+  </div>
+  <nav class="bar" aria-label="เลือกเลย์เอาต์">
+    <button type="button" data-l="m" aria-pressed="true">M · Marketplace Shop</button>
+    <button type="button" data-l="c" aria-pressed="false">C · Cinematic</button>
+    <button type="button" data-l="g" aria-pressed="false">G · Gallery</button>
+    <button type="button" data-l="s" aria-pressed="false">S · Split Studio</button>
+    <button type="button" data-l="n" aria-pressed="false">N · Night Street</button>
+  </nav>
+</div>
+
+<!-- ================= M · MARKETPLACE SHOP ================= -->
+<div class="layout l-m">
+  <header class="head m-head"><div class="wrap">
+    <a href="#" class="m-mark" aria-label="Qliphoth-14 Library หน้าแรก"><span class="logo-img" aria-hidden="true"></span><span>Qliphoth-14</span></a>
+    <div class="m-search" role="search"><i class="bi bi-search" aria-hidden="true"></i>ค้นหาสินค้าในร้าน</div>
+    <nav class="m-actions" aria-label="บัญชีและตะกร้า" data-navbtns></nav>
+  </div></header>
+  <div class="m-cover"><img class="cut-b" data-img="banner" alt="" fetchpriority="high"><span class="mask"></span>
+    <div class="wrap m-cover-copy">
+      <h1 class="banner-title">Cute &amp; Cozy Anime Merch</h1><p class="banner-sub">ธีมเข้มสบายตา ปรับแต่งง่าย รองรับมือถือ</p>
+      <div class="ctas" data-ctas></div>
+    </div>
+  </div>
+  <main class="wrap">
+    <section class="m-shop" aria-label="ข้อมูลร้าน">
+      <span class="logo-img" role="img" aria-label="โลโก้ร้าน"></span>
+      <div class="m-shop-info"><h2 class="shop-name">Qliphoth-14 Library</h2><p class="shop-desc">รวมสินค้าอนิเมะน่ารัก พร้อมส่ง</p></div>
+      <div class="m-shop-actions"><div class="socials" data-socials></div><a href="#" class="pill"><i class="bi bi-envelope" aria-hidden="true"></i>ติดต่อร้าน</a></div>
+    </section>
+    <div class="m-bar" id="m-shop">
+      <h2 class="vh">รายการสินค้า</h2>
+      <nav class="m-tabs seg" aria-label="หมวดสินค้า"><a href="#" aria-current="page">ทั้งหมด <span class="num">8</span></a><a href="#">มีโปรโมชัน <span class="num">3</span></a><a href="#">มาใหม่ <span class="num">2</span></a></nav>
+      <button type="button" class="sort"><i class="bi bi-sort-down" aria-hidden="true"></i>มาใหม่<i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+    </div>
+    <div class="m-grid" data-cards="m"></div>
+  </main>
+  <footer class="footer" data-footer></footer>
+</div>
+
+<!-- ================= C · CINEMATIC ================= -->
+<div class="layout l-c">
+  <header class="head c-head"><div class="wrap">
+    <nav class="c-links" aria-label="ข้อมูลร้าน"><a href="#" class="head-link">นโยบายความเป็นส่วนตัว</a><a href="#" class="head-link">เงื่อนไข</a><a href="#" class="head-link">ติดต่อ</a></nav>
+    <a href="#" class="c-mark" aria-label="Qliphoth-14 Library หน้าแรก"><span class="logo-img" aria-hidden="true"></span><span>Qliphoth-14 Library</span></a>
+    <nav class="c-actions" aria-label="บัญชีและตะกร้า" data-navbtns></nav>
+  </div></header>
+  <section class="c-hero">
+    <img class="cut-b" data-img="banner" alt="" fetchpriority="high"><span class="mask"></span>
+    <div class="wrap">
+      <h1 class="banner-title">Cute &amp; Cozy Anime Merch</h1>
+      <p class="banner-sub">ธีมเข้มสบายตา ปรับแต่งง่าย รองรับมือถือ</p>
+      <div class="ctas" data-ctas></div>
+    </div>
+  </section>
+  <main class="wrap">
+    <div class="c-shop-head" id="c-shop"><h2 class="products-title">รายการสินค้า</h2><button type="button" class="sort">เรียง: มาใหม่<i class="bi bi-chevron-down" aria-hidden="true"></i></button></div>
+    <div class="c-grid" data-cards="c"></div>
+    <section class="c-about" aria-labelledby="c-about-h">
+      <div class="portrait" role="img" aria-label="โลโก้ร้าน"></div>
+      <div><h2 id="c-about-h" class="shop-name">Qliphoth-14 Library</h2><p class="shop-desc">รวมสินค้าอนิเมะน่ารัก พร้อมส่ง</p><div class="socials" data-socials="text"></div></div>
+    </section>
+  </main>
+  <footer class="footer" data-footer></footer>
+</div>
+
+<!-- ================= G · GALLERY ================= -->
+<div class="layout l-g">
+  <div class="g-announce"><div class="wrap"><i class="bi bi-gift" aria-hidden="true"></i><span>ซื้อครบ ฿500 รับโปสการ์ดลับ “เวรดึก” ฟรี</span><a href="#">ดูแคมเปญของแถม</a></div></div>
+  <header class="head g-head"><div class="wrap">
+    <nav class="g-nav" aria-label="ข้อมูลร้าน"><a href="#" class="head-link">นโยบายความเป็นส่วนตัว</a><a href="#" class="head-link">เงื่อนไข</a><a href="#" class="head-link">ติดต่อ</a></nav>
+    <a href="#" class="g-mark" aria-label="Qliphoth-14 Library หน้าแรก"><span class="logo-img" aria-hidden="true"></span><span>Qliphoth-14 Library</span></a>
+    <nav class="g-actions" aria-label="บัญชีและตะกร้า" data-navbtns></nav>
+  </div></header>
+  <main class="wrap">
+    <section class="g-hero">
+      <img class="cut-b" data-img="banner" alt="" fetchpriority="high"><span class="mask"></span>
+      <div><h1 class="banner-title">Cute &amp; Cozy Anime Merch</h1><p class="banner-sub">ธีมเข้มสบายตา ปรับแต่งง่าย รองรับมือถือ</p>
+        <div class="ctas" data-ctas></div>
+    </section>
+    <section class="g-about" aria-label="เกี่ยวกับร้าน"><p class="shop-desc">รวมสินค้าอนิเมะน่ารัก พร้อมส่ง</p><div class="socials" data-socials></div></section>
+    <div class="g-shop-head" id="g-shop"><h2 class="products-title">รายการสินค้า</h2><button type="button" class="sort"><i class="bi bi-sort-down" aria-hidden="true"></i>มาใหม่<i class="bi bi-chevron-down" aria-hidden="true"></i></button></div>
+    <div class="g-grid" data-cards="g"></div>
+  </main>
+  <footer class="footer" data-footer></footer>
+</div>
+
+<!-- ================= S · SPLIT STUDIO ================= -->
+<div class="layout l-s">
+  <header class="head s-head"><div class="wrap">
+    <a href="#" class="logo-img" aria-label="Qliphoth-14 Library หน้าแรก"></a>
+    <nav class="s-nav" aria-label="ข้อมูลร้าน"><a href="#" class="head-link">นโยบายความเป็นส่วนตัว</a><a href="#" class="head-link">เงื่อนไข</a><a href="#" class="head-link">ติดต่อ</a></nav>
+    <nav class="s-actions" aria-label="บัญชีและตะกร้า" data-navbtns></nav>
+  </div></header>
+  <section class="s-hero">
+    <div class="s-copy">
+      <div class="s-id"><span class="logo-img" role="img" aria-label="โลโก้ร้าน"></span><div><b class="shop-name">Qliphoth-14 Library</b><span class="shop-desc">รวมสินค้าอนิเมะน่ารัก พร้อมส่ง</span></div><div class="socials" data-socials></div></div>
+      <div class="s-copy-main">
+        <h1 class="banner-title">Cute &amp; Cozy Anime Merch</h1>
+        <p class="banner-sub">ธีมเข้มสบายตา ปรับแต่งง่าย รองรับมือถือ</p>
+        <div class="ctas" data-ctas></div>
+        <div class="s-mobile-id"><span class="logo-img" aria-hidden="true"></span><span><b class="shop-name">Qliphoth-14 Library</b><br><span class="shop-desc">รวมสินค้าอนิเมะน่ารัก พร้อมส่ง</span></span><span class="socials" data-socials></span></div>
+      </div>
+    </div>
+    <div class="s-visual"><img class="cut-b" data-img="banner" alt="" fetchpriority="high"><span class="mask"></span></div>
+  </section>
+  <main class="wrap">
+    <div class="s-shop-head" id="s-shop"><h2 class="products-title">รายการสินค้า</h2>
+      <nav class="s-filters seg" aria-label="เรียงลำดับ"><a href="#" aria-current="page">มาใหม่</a><a href="#">ราคาต่ำไปสูง</a><a href="#">ราคาสูงไปต่ำ</a><a href="#">มีโปรโมชัน</a></nav></div>
+    <div class="s-grid" data-cards="s"></div>
+  </main>
+  <footer class="footer" data-footer></footer>
+</div>
+
+<!-- ================= N · NIGHT STREET ================= -->
+<div class="layout l-n">
+  <header class="head n-head"><div class="wrap">
+    <a href="#" class="n-mini" aria-label="Qliphoth-14 Library หน้าแรก"><span class="logo-img" aria-hidden="true"></span><span>Qliphoth-14 Library</span></a>
+    <nav class="n-links" aria-label="ข้อมูลร้าน"><a href="#" class="head-link">นโยบายความเป็นส่วนตัว</a><a href="#" class="head-link">เงื่อนไข</a><a href="#" class="head-link">ติดต่อ</a></nav>
+    <nav class="n-actions" aria-label="บัญชีและตะกร้า" data-navbtns></nav>
+  </div></header>
+  <section class="n-hero">
+    <img class="cut-b" data-img="bg" alt="" fetchpriority="high"><span class="mask"></span>
+    <div class="wrap">
+      <h1 class="banner-title">Cute &amp; Cozy Anime Merch</h1>
+      <p class="banner-sub">ธีมเข้มสบายตา ปรับแต่งง่าย รองรับมือถือ</p>
+      <div class="ctas" data-ctas></div>
+      <section class="n-profile" aria-label="ข้อมูลร้าน">
+        <span class="logo-img" role="img" aria-label="โลโก้ร้าน"></span>
+        <div><h2 class="shop-name">Qliphoth-14 Library</h2><p class="shop-desc">รวมสินค้าอนิเมะน่ารัก พร้อมส่ง</p></div>
+        <div class="socials" data-socials></div>
+      </section>
+    </div>
+  </section>
+  <main class="wrap">
+    <div class="n-shop-head" id="n-shop"><h2 class="products-title">รายการสินค้า</h2><button type="button" class="sort"><i class="bi bi-sort-down" aria-hidden="true"></i>มาใหม่<i class="bi bi-chevron-down" aria-hidden="true"></i></button></div>
+    <div class="n-grid" data-cards="n"></div>
+  </main>
+  <footer class="footer" data-footer></footer>
+</div>
+
+<script>
+  /* ---------- ข้อมูลร้าน (โครงเดียวกับ site config) ---------- */
+  var CONFIG = {
+    logoImage: 'https://i.ibb.co/1fbYS2kV/616831250-122101507461223868-6906263587877060857-n.jpg',
+    bannerImage: 'https://pbs.twimg.com/media/GxK2IrHbwAAdz3p?format=jpg&name=large',
+    bgImage: 'https://pbs.twimg.com/media/GgbB2mfa8AMKPgh?format=jpg&name=large',
+    ctaButtons: [
+      { label: 'ดูสินค้า', href: '#shop', icon: 'bi-bag' },
+      { label: 'นโยบายจัดส่ง', href: '#', icon: 'bi-truck' },
+      { label: 'ติดต่อร้าน', href: '#', icon: 'bi-envelope' }
+    ],
+    productTags: [
+      { id: 'new', label: 'ใหม่', bg: 'rgba(22,163,74,.85)', text: '#ffffff' },
+      { id: 'hot', label: 'ฮอต', bg: 'rgba(225,29,72,.85)', text: '#ffffff' },
+      { id: 'lim', label: 'จำกัด', bg: 'rgba(37,99,235,.85)', text: '#ffffff' },
+      { id: 'preorder', label: 'พรีออเดอร์', bg: 'rgba(17,24,39,.82)', text: '#ffffff' }
+    ]
+  };
+  /* ค่าที่ applyTheme ของหน้าร้านจริงตั้งจากการตั้งค่า edit-store ปัจจุบัน (อ่านจาก design/index.html) */
+  var SHOP_THEME = {"--bg":"#ffffff","--text":"#ffffff","--accent":"#ffffff","--bg-image":"url(\"https://pbs.twimg.com/media/GgbB2mfa8AMKPgh?format=jpg&name=large\")","--bg-attachment":"fixed","--header-bg":"linear-gradient(to bottom, rgba(0,0,0,.65) 0%, rgba(0,0,0,.45) 40%, rgba(0,0,0,.15) 75%, rgba(0,0,0,0) 100%)","--header-text":"#eedec8","--header-link-hover":"#ffffff","--navbtn-bg-rgba":"rgba(242, 229, 207, 0)","--navbtn-border":"#fff2d6","--navbtn-border-w":"1px","--navbtn-text":"#fff0d1","--navbtn-hover-bg-rgba":"rgba(255, 255, 255, 0.95)","--navbtn-hover-border":"#ffffff","--navbtn-hover-text":"#363636","--banner-title":"#ffffff","--banner-sub":"#b5b5b5","--banner-mask":"linear-gradient(to right, rgba(15, 23, 42, 0.75) 0%, rgba(15, 23, 42, 0.55) 40%, rgba(15, 23, 42, 0.15) 75%, rgba(15, 23, 42, 0) 100%)","--cta-bg-rgba":"rgba(17, 24, 39, 0)","--cta-border":"#fde5c4","--cta-border-w":"1px","--cta-text":"#fbeac6","--cta-hover-bg-rgba":"rgba(25, 26, 26, 0.95)","--cta-hover-border":"#ffffff","--cta-hover-text":"#ffffff","--add-bg-rgba":"rgba(25, 25, 26, 0.95)","--add-border":"#2f3032","--add-border-w":"1px","--add-text":"#ffffff","--add-hover-bg-rgba":"rgba(0, 0, 0, 0)","--add-hover-border":"#ffecd1","--add-hover-text":"#fff0d6","--sidebar-name-color":"#ffffff","--sidebar-desc-color":"#a0aec0","--sidebar-divider-color":"#374151","--sidebar-pill-bg":"#1f2937","--sidebar-pill-border-color":"#374151","--sidebar-pill-color":"#e5e7eb","--sidebar-pill-hover-text":"#ffffff","--products-title":"#faf7eb","--sort-bg-rgba":"rgba(43, 43, 43, 0.25)","--sort-text":"#ffffff","--sort-hover-text":"#ffd780","--sort-active-bg":"#111827","--sort-active-text":"#ffffff","--card-bg-rgba":"rgba(65, 67, 72, 0.3)","--card-border":"#b8b8b8","--card-border-w":"1px","--card-title":"#f7e8cf","--card-desc":"#e8e8e8","--card-hover-bg-rgba":"rgba(0, 0, 0, 0.3)","--card-hover-border":"#e5e7eb","--price":"#fff8c7","--old-price":"#c7c7c7","--promo-sale-color":"#5b83ae","--card-cd-bg":"transparent","--card-cd-icon":"#ffffff","--card-cd-text":"#ffffff","--promo-badge-bg":"#ffffff","--promo-badge-text":"#000000","--promo-badge-radius":"999px","--promo-container-bg":"#ffffff","--promo-container-text":"#566c8f","--footer-bg":"#000000","--footer-text":"#9aa1ad","--footer-link":"#e5e7eb","--footer-border":"#000000"};
+  /* ชุดทดลอง: เปลี่ยนทุกค่าให้ต่างชัด เพื่อพิสูจน์ว่าทุกส่วนผูกกับการตั้งค่า */
+  var TEST_THEME = {"--bg":"#fff4f8","--text":"#3a1530","--accent":"#d6336c","--bg-image":"none","--header-bg":"#ffe3ee","--header-text":"#7a1f4b","--header-link-hover":"#d6336c","--navbtn-bg-rgba":"#ffffff","--navbtn-border":"#f3a6c3","--navbtn-border-w":"1px","--navbtn-text":"#7a1f4b","--navbtn-hover-bg-rgba":"#d6336c","--navbtn-hover-border":"#d6336c","--navbtn-hover-text":"#ffffff","--banner-title":"#ffffff","--banner-sub":"#ffe3ee","--banner-mask":"linear-gradient(to top, rgba(122,31,75,.75), rgba(122,31,75,.15))","--cta-bg-rgba":"#d6336c","--cta-border":"#d6336c","--cta-border-w":"1px","--cta-text":"#ffffff","--cta-hover-bg-rgba":"#a61e4d","--cta-hover-border":"#a61e4d","--cta-hover-text":"#ffffff","--add-bg-rgba":"#2b8a3e","--add-border":"#2b8a3e","--add-border-w":"1px","--add-text":"#ffffff","--add-hover-bg-rgba":"#1b5e2a","--add-hover-border":"#1b5e2a","--add-hover-text":"#ffffff","--sidebar-name-color":"#7a1f4b","--sidebar-desc-color":"#9c4a72","--sidebar-divider-color":"#f3a6c3","--sidebar-pill-bg":"#ffe3ee","--sidebar-pill-border-color":"#f3a6c3","--sidebar-pill-color":"#7a1f4b","--sidebar-pill-hover-text":"#d6336c","--products-title":"#d6336c","--sort-bg-rgba":"#ffffff","--sort-text":"#7a1f4b","--sort-hover-text":"#d6336c","--sort-active-bg":"#d6336c","--sort-active-text":"#ffffff","--card-bg-rgba":"#ffffff","--card-border":"#f3a6c3","--card-border-w":"1px","--card-title":"#3a1530","--card-desc":"#7a5a6c","--card-hover-bg-rgba":"#fff0f6","--card-hover-border":"#d6336c","--price":"#3a1530","--old-price":"#8a6a7c","--promo-sale-color":"#c2255c","--card-cd-bg":"#ffe3ee","--card-cd-icon":"#d6336c","--card-cd-text":"#a61e4d","--promo-badge-bg":"#2b8a3e","--promo-badge-text":"#ffffff","--promo-badge-radius":"999px","--promo-container-bg":"#2b8a3e","--promo-container-text":"#ffffff","--footer-bg":"#3a1530","--footer-text":"#f3c4d8","--footer-link":"#ffffff","--footer-border":"#3a1530"};
+
+  var P = [
+    { t: 'พวงกุญแจอะคริลิก “ผู้เฝ้าประตูที่ 12”', d: 'อะคริลิกใสหนา 3 มม. พิมพ์สองหน้า', p: 110, o: 129, tag: 'new', off: '15%', cd: '2 วัน 03:59:35', a: ['#efe3f3', '#d9ccf1', 'face'] },
+    { t: 'ชุดโปสการ์ด “เมืองยามค่ำ”', d: 'โปสการ์ด 4×6 นิ้ว กระดาษ 350 แกรม', p: 89, tag: 'hot', a: ['#e1e8f8', '#c3cff0', 'city'] },
+    { t: 'สแตนดี้อะคริลิก “Specimen 07”', d: 'สูง 15 ซม. พร้อมฐานตั้ง', p: 345, a: ['#f6e1e7', '#ecc9d6', 'face2'] },
+    { t: 'พวงกุญแจยางนุ่ม “โมจิทดลอง”', d: 'ยาง PVC นุ่ม 6 ซม.', p: 99, oos: true, a: ['#ececee', '#dcdce1', 'cat'] },
+    { t: 'อาร์ตปริ้นต์ “ประตูคลิโฟธ”', d: 'หมึกพิกเมนต์ กระดาษอาร์ตด้าน A3', p: 350, o: 400, tag: 'lim', off: '฿50', cd: '5 วัน 11:20:04', a: ['#f8e8d8', '#f0cfbd', 'door'] },
+    { t: 'สติกเกอร์ไดคัท “ห้องแล็บตอนตีสาม”', d: 'สติกเกอร์กันน้ำ 5 แบบในซอง', p: 69, o: 89, tag: 'preorder', off: '22%', cd: 'เปิดพรีถึง 12 ธ.ค.', a: ['#eef4e2', '#d8e8c0', 'star'] },
+    { t: 'เข็มกลัด “ขวดทดลองเรืองแสง”', d: 'เข็มกลัดโลหะเคลือบ 3.5 ซม.', p: 129, a: ['#e2f2ef', '#c4e3dd', 'flask'] },
+    { t: 'แผ่นรองเมาส์ “ห้องสมุดหลังเที่ยงคืน”', d: 'ผ้ากันลื่น 25×30 ซม.', p: 259, tag: 'new', a: ['#e7e3f8', '#cfc6f0', 'moon'] }
+  ];
+  /* รูปสินค้าจำลอง (แทนรูปจาก Drive) — เป็น <img> เหมือนของจริง */
+  function artSrc(a) {
+    var s = { face: '<circle cx="50" cy="55" r="24" fill="#fff" opacity=".9"/><circle cx="50" cy="55" r="17" fill="#8b6bd9"/><circle cx="44" cy="57" r="2.4" fill="#1b1530"/><circle cx="56" cy="57" r="2.4" fill="#1b1530"/>',
+      city: '<rect x="22" y="30" width="56" height="40" rx="4" fill="#2f3a6b"/><rect x="26" y="34" width="48" height="32" fill="#6c86d9"/><rect x="30" y="50" width="6" height="16" fill="#cfe0ff"/><rect x="40" y="44" width="7" height="22" fill="#cfe0ff"/><rect x="52" y="48" width="6" height="18" fill="#cfe0ff"/><circle cx="64" cy="42" r="4" fill="#f6a05a"/>',
+      face2: '<ellipse cx="50" cy="78" rx="26" ry="5" fill="#fff" opacity=".7"/><path d="M30 76c0-14 9-22 20-22s20 8 20 22z" fill="#7a2c4a"/><circle cx="50" cy="42" r="15" fill="#f5a3c0"/><path d="M35 40c2-12 28-12 30 0-8-5-22-5-30 0z" fill="#7a2c4a"/>',
+      cat: '<path d="M28 70c0-18 8-28 22-28s22 10 22 28z" fill="#fff" opacity=".8"/><path d="M32 48l4-14 10 10M68 48l-4-14-10 10" fill="#fff" opacity=".8"/>',
+      door: '<rect x="30" y="20" width="40" height="62" rx="2" fill="#6b3b2f"/><path d="M38 76V44a12 12 0 0 1 24 0v32z" fill="#3a1f19" stroke="#59d1d9" stroke-width="2"/>',
+      star: '<path d="M34 30l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1z" fill="#8bd17c" stroke="#2b3b23" stroke-width="1.5"/><path d="M66 28l-6 14h6l-4 14 12-18h-7l5-10z" fill="#5aa0e8"/><circle cx="52" cy="66" r="11" fill="#f4c99a"/><path d="M41 63c2-9 20-9 22 0-6-3-16-3-22 0z" fill="#5a3d2b"/>',
+      flask: '<path d="M43 24h14v18l14 26a6 6 0 0 1-5 9H34a6 6 0 0 1-5-9l14-26z" fill="#fff" opacity=".85"/><path d="M34 62h32l3 6a4 4 0 0 1-4 6H35a4 4 0 0 1-4-6z" fill="#4fd1b9"/>',
+      moon: '<rect x="20" y="50" width="60" height="30" fill="#4b3f8f"/><rect x="26" y="40" width="8" height="40" fill="#5f52a8"/><rect x="40" y="34" width="10" height="46" fill="#5f52a8"/><rect x="58" y="44" width="9" height="36" fill="#5f52a8"/><path d="M64 22a10 10 0 1 0 8 15 8 8 0 1 1-8-15z" fill="#ffc85a"/>' }[a[2]];
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + a[0] + '"/><stop offset="1" stop-color="' + a[1] + '"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/>' + s + '</svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  var money = function (n) { return '฿' + n.toLocaleString('en-US'); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  function tagHtml(x) {
+    var t = CONFIG.productTags.find(function (g) { return g.id === x.tag; });
+    return t ? '<span class="tag" style="--tag-bg:' + esc(t.bg) + ';--tag-text:' + esc(t.text) + '">' + esc(t.label) + '</span>' : '';
+  }
+  var oldP = function (x) { return x.o ? '<span class="old"><span class="vh">ราคาเดิม </span>' + money(x.o) + '</span>' : ''; };
+  var priceRow = function (x) { return '<div class="prow"><span class="price' + (x.o ? ' sale' : '') + '">' + money(x.p) + '</span>' + oldP(x) + '</div>'; };
+  /* การ์ดสินค้าตัวเดียวสำหรับทุกแบบ — โครงตาม .product-card ของหน้าร้าน */
+  var VARIANT = { m: '', c: 'v-center', g: '', s: 'v-split', n: '' };
+  function cardHtml(x, layout) {
+    var v = VARIANT[layout] || '';
+    var head = v === 'v-split'
+      ? '<div class="ptop"><h3>' + x.t + '</h3>' + priceRow(x) + '</div><p class="desc">' + x.d + '</p>'
+      : '<h3>' + x.t + '</h3><p class="desc">' + x.d + '</p>' + priceRow(x);
+    var dl = x.cd ? '<div class="dl"><i class="bi bi-clock" aria-hidden="true"></i><span>' + (x.cd.indexOf('พรี') === 0 ? x.cd : 'โปรสิ้นสุดใน <b>' + x.cd + '</b>') + '</span></div>' : '';
+    return '<a href="#" class="pcard ' + v + (x.oos ? ' oos' : '') + '">' +
+      '<div class="media"><img src="' + artSrc(x.a) + '" alt="" loading="lazy">' + tagHtml(x) + (x.off ? '<span class="off">ลด ' + x.off + '</span>' : '') +
+      (x.oos ? '<div class="sold"><span>สินค้าหมด</span></div>' : '') + '</div>' +
+      '<div class="pbody">' + head + '<div class="pfoot"><div class="dl-slot">' + dl + '</div>' +
+      (x.oos ? '<span class="details is-off" aria-disabled="true">สินค้าหมด</span>' : '<span class="details"><i class="bi bi-clipboard" aria-hidden="true"></i>ดูรายละเอียด</span>') +
+      '</div></div></a>';
+  }
+  document.querySelectorAll('[data-cards]').forEach(function (g) { g.innerHTML = P.map(function (x) { return cardHtml(x, g.dataset.cards); }).join(''); });
+  document.querySelectorAll('[data-ctas]').forEach(function (n) {
+    var shopId = n.closest('.layout').querySelector('[id$="-shop"]').id;
+    n.innerHTML = CONFIG.ctaButtons.map(function (b) {
+      return '<a href="' + (b.href === '#shop' ? '#' + shopId : esc(b.href)) + '" class="btn cta"><i class="bi ' + esc(b.icon) + '" aria-hidden="true"></i>' + esc(b.label) + '</a>';
+    }).join('');
+  });
+
+  /* ส่วนที่ใช้ซ้ำ: ปุ่มของแถม/คำสั่งซื้อ/ตะกร้า, โซเชียล, footer */
+  document.querySelectorAll('[data-navbtns]').forEach(function (n) {
+    n.innerHTML = [['bi-gift', 'ของแถม'], ['bi-receipt', 'คำสั่งซื้อของฉัน'], ['bi-bag', 'ตะกร้า']].map(function (b, i) {
+      var cart = i === 2;
+      return '<a href="#" class="nav-btn"' + (cart ? ' aria-label="ตะกร้า มี 2 ชิ้น"' : '') + '><i class="bi ' + b[0] + '" aria-hidden="true"></i><span class="lbl">' + b[1] + '</span>' +
+        (cart ? '<span class="count" aria-hidden="true">2</span>' : '') + '</a>';
+    }).join('');
+  });
+  document.querySelectorAll('[data-socials]').forEach(function (n) {
+    var text = n.dataset.socials === 'text';
+    n.innerHTML = [['bi-instagram', 'Instagram'], ['bi-twitter-x', 'Twitter/X']].map(function (s) {
+      return '<a href="#" class="pill"' + (text ? '' : ' aria-label="' + s[1] + '"') + '><i class="bi ' + s[0] + '" aria-hidden="true"></i>' + (text ? s[1] : '') + '</a>';
+    }).join('');
+  });
+  document.querySelectorAll('[data-footer]').forEach(function (f) {
+    f.innerHTML = '<div class="wrap"><span>© 2026 Qliphoth-14 Library</span><nav aria-label="ลิงก์ท้ายหน้า"><a href="#">นโยบายความเป็นส่วนตัว</a><a href="#">เงื่อนไขการให้บริการ</a><a href="#">ติดต่อ</a></nav><span>Powered by Open Storefront</span></div>';
+  });
+  /* รูปจาก config */
+  document.documentElement.style.setProperty('--logo-img', 'url("' + CONFIG.logoImage + '")');
+  document.querySelectorAll('img[data-img]').forEach(function (im) { im.src = im.dataset.img === 'bg' ? CONFIG.bgImage : CONFIG.bannerImage; });
+
+  /* ---------- สลับแบบ / สลับชุดสี ---------- */
+  var layouts = document.querySelectorAll('.layout');
+  function applyThemeSet(name) {
+    var vars = name === 'shop' ? SHOP_THEME : name === 'test' ? TEST_THEME : null;
+    layouts.forEach(function (el) {
+      el.removeAttribute('style');
+      if (vars) Object.keys(vars).forEach(function (k) { el.style.setProperty(k, vars[k]); });
+    });
+    document.querySelectorAll('[data-theme]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.theme === name ? 'true' : 'false'); });
+  }
+  function setLayout(l) {
+    document.body.dataset.layout = l;
+    document.querySelectorAll('[data-l]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.l === l ? 'true' : 'false'); });
+    try { history.replaceState(null, '', '#' + l); } catch (_) {}
+    window.scrollTo(0, 0); onScroll();
+  }
+  document.querySelector('.tools').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.l) setLayout(b.dataset.l); else if (b.dataset.theme) applyThemeSet(b.dataset.theme);
+  });
+  var nhead = document.querySelector('.n-head'), nprof = document.querySelector('.n-profile');
+  function onScroll() { if (document.body.dataset.layout === 'n') nhead.classList.toggle('scrolled', nprof.getBoundingClientRect().bottom < 70); }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('click', function (e) { var a = e.target.closest('a[href="#"]'); if (a) e.preventDefault(); });
+  setLayout(((location.hash || '#m').slice(1).match(/^[mcgsn]$/) || ['m'])[0]);
+</script>
+</body>
+</html>

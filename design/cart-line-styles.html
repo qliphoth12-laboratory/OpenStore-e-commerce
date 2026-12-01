@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cart Line Styles</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<style>
+  /* tokens — same roles as the storefront cart (#cartModal) */
+  :root {
+    --page:#f3f3f1; --panel:#ffffff; --text:#17171a; --muted:#6b6b72; --faint:#a3a3aa; --line:#e7e6e3; --line-strong:#cfcdc9;
+    --sale:#c8323b; --save:#1d6b45; --soft:#f4f4f2; --focus:#2c5fa8; --radius:10px;
+  }
+  :root[data-theme="dark"] {
+    --page:#0f0f12; --panel:#18181c; --text:#f2f1ee; --muted:#a8a7ad; --faint:#6e6d74; --line:#2a2a30; --line-strong:#3b3b42;
+    --sale:#f06b72; --save:#7fd3a3; --soft:#212126;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--text); font-family:system-ui,'Segoe UI',Tahoma,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:28px 16px 60px; }
+  header.top { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; justify-content:space-between; margin-bottom:22px; }
+  h1 { margin:0; font-size:22px; } .lead { margin:4px 0 0; color:var(--muted); font-size:14px; }
+  .seg { display:inline-flex; padding:3px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .seg button { border:0; background:none; color:var(--text); padding:6px 12px; border-radius:6px; font:inherit; font-size:13px; cursor:pointer; }
+  .seg button[aria-pressed="true"] { background:var(--text); color:var(--panel); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr)); gap:20px; }
+  .opt { background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+  .opt > h2 { margin:0; padding:14px 18px 2px; font-size:15px; }
+  .opt > p { margin:0; padding:0 18px 12px; color:var(--muted); font-size:13px; border-bottom:1px solid var(--line); }
+  .list { padding:0 18px; }
+  .thumb { background:#1d1d22 center/cover no-repeat; border-radius:6px; }
+  .t1 { background-image:linear-gradient(135deg,#2b3a55,#7d8fb3); } .t2 { background-image:linear-gradient(135deg,#3a3a3f,#9b9ba3); }
+  .name { font-weight:700; font-size:15px; line-height:1.35; }
+  .meta { color:var(--muted); font-size:13px; line-height:1.45; }
+  .unit s { color:var(--faint); font-size:12px; margin-right:4px; } .unit { font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .unit b { color:var(--sale); font-weight:700; }
+  .line-total { font-weight:800; font-size:16px; font-variant-numeric:tabular-nums; }
+  .qty { display:inline-grid; grid-template-columns:32px 34px 32px; height:34px; border:1px solid var(--line-strong); border-radius:8px; align-items:center; text-align:center; font-variant-numeric:tabular-nums; }
+  .qty button { height:100%; border:0; background:none; color:var(--muted); cursor:pointer; font-size:16px; }
+  .qty button:hover { color:var(--text); }
+  button:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+
+  /* ---------- A · เงียบ: ถังขยะเป็นไอคอน ป้ายโปรเป็นข้อความสีรอง ---------- */
+  .a-row { display:grid; grid-template-columns:88px minmax(0,1fr) auto; gap:4px 14px; padding:16px 0; border-bottom:1px solid var(--line); }
+  .a-row:last-child { border-bottom:0; }
+  .a-row .thumb { grid-row:1 / span 2; align-self:stretch; min-height:88px; }
+  .a-head { display:flex; gap:8px; align-items:flex-start; justify-content:space-between; }
+  .a-promo { display:inline-flex; gap:5px; align-items:center; margin-top:4px; font-size:12.5px; color:var(--muted); }
+  .a-promo i { color:var(--save); }
+  .a-del { flex:none; width:32px; height:32px; border:0; border-radius:8px; background:none; color:var(--faint); cursor:pointer; font-size:16px; }
+  .a-del:hover { background:var(--soft); color:var(--sale); }
+  .a-foot { grid-column:2 / span 2; display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:8px; }
+  .a-price { text-align:right; }
+
+  /* ---------- B · บรรทัดเดียวกับจำนวน: "นำออก" เป็นลิงก์ข้างปุ่มจำนวน ---------- */
+  .b-row { display:grid; grid-template-columns:96px minmax(0,1fr); gap:14px; padding:16px 0; border-bottom:1px solid var(--line); }
+  .b-row:last-child { border-bottom:0; }
+  .b-row .thumb { align-self:stretch; min-height:96px; }
+  .b-body { display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .b-top { display:flex; justify-content:space-between; gap:12px; }
+  .b-chip { align-self:flex-start; margin-top:4px; padding:2px 8px; border-radius:999px; background:var(--soft); color:var(--save); font-size:12px; font-weight:600; }
+  .b-foot { display:flex; align-items:center; gap:14px; margin-top:auto; padding-top:10px; }
+  .b-del { border:0; background:none; padding:4px 0; color:var(--muted); font:inherit; font-size:13px; cursor:pointer; text-decoration:underline; text-decoration-color:var(--line-strong); text-underline-offset:3px; }
+  .b-del:hover { color:var(--sale); text-decoration-color:currentColor; }
+  .b-foot .unit { margin-left:auto; }
+
+  /* ---------- C · ส่วนลดรวมกับราคา: ไม่มีป้ายแยก ปุ่ม × มุมรูป ---------- */
+  .c-row { display:grid; grid-template-columns:84px minmax(0,1fr) auto; gap:14px; padding:16px 0; border-bottom:1px solid var(--line); align-items:center; }
+  .c-row:last-child { border-bottom:0; }
+  .c-media { position:relative; align-self:stretch; }
+  .c-media .thumb { width:100%; height:100%; min-height:84px; }
+  .c-del { position:absolute; top:-7px; left:-7px; width:24px; height:24px; border-radius:50%; border:1px solid var(--line-strong); background:var(--panel); color:var(--muted); font-size:12px; display:grid; place-items:center; cursor:pointer; }
+  .c-del:hover { color:var(--sale); border-color:currentColor; }
+  .c-save { color:var(--save); font-size:12.5px; font-weight:600; margin-top:2px; }
+  .c-side { display:flex; flex-direction:column; align-items:flex-end; gap:10px; }
+
+  /* ---------- D · การ์ดแยกชิ้น: รูปเต็มความสูง เมนูจัดการด้านล่าง ---------- */
+  .d-list { padding:14px 18px; display:grid; gap:10px; }
+  .d-card { display:grid; grid-template-columns:104px minmax(0,1fr); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; }
+  .d-card .thumb { border-radius:0; min-height:118px; }
+  .d-body { padding:12px 14px; display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .d-tag { font-size:12px; color:var(--muted); } .d-tag b { color:var(--save); font-weight:600; }
+  .d-foot { display:flex; align-items:center; gap:10px; margin-top:auto; padding-top:8px; }
+  .d-del { margin-left:auto; display:inline-flex; gap:6px; align-items:center; border:0; background:none; color:var(--muted); font:inherit; font-size:13px; padding:6px 4px; border-radius:6px; cursor:pointer; }
+  .d-del:hover { color:var(--sale); background:var(--soft); }
+
+  @media (max-width:480px) {
+    .a-row { grid-template-columns:72px minmax(0,1fr); } .a-row .thumb { min-height:72px; } .a-foot { grid-column:1 / span 2; }
+    .b-row { grid-template-columns:76px minmax(0,1fr); } .b-row .thumb { min-height:76px; }
+    .c-row { grid-template-columns:68px minmax(0,1fr); } .c-side { grid-column:2; flex-direction:row; justify-content:space-between; width:100%; align-items:center; }
+    .d-card { grid-template-columns:84px minmax(0,1fr); }
+  }
+  @media (prefers-reduced-motion:no-preference) { .a-del,.b-del,.c-del,.d-del,.qty button { transition:color .15s, background-color .15s, border-color .15s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>แถวสินค้าในตะกร้า — 4 แบบ</h1><p class="lead">ราคาเด่นที่สุด · สีแดงใช้กับส่วนลดอย่างเดียว · ปุ่มนำออกเด่นน้อยที่สุด · รูปเต็มความสูงแถว</p></div>
+    <div class="seg" role="group" aria-label="พื้นหลัง"><button type="button" data-theme-set="light" aria-pressed="true">พื้นสว่าง</button><button type="button" data-theme-set="dark" aria-pressed="false">พื้นมืด</button></div>
+  </header>
+
+  <div class="grid">
+    <!-- A -->
+    <section class="opt">
+      <h2>A · เงียบ</h2>
+      <p>นำออกเป็นไอคอนถังขยะสีจาง (แดงเมื่อชี้) · โปรโมชั่นเป็นข้อความสีรองมีไอคอนเขียวเล็ก ๆ</p>
+      <div class="list">
+        <article class="a-row">
+          <div class="thumb t1" role="img" aria-label="บัตรประจำตัวพนักงาน"></div>
+          <div class="a-head" style="grid-column:2 / span 2">
+            <div><div class="name">บัตรประจำตัวพนักงาน</div><div class="meta">ประเภท: เฉพาะกรอบ</div><div class="a-promo"><i class="bi bi-tag-fill"></i>โปรโมชั่น: ลดราคาพิเศษ</div></div>
+            <button class="a-del" type="button" aria-label="นำออก" title="นำออก"><i class="bi bi-trash3"></i></button>
+          </div>
+          <div class="a-foot"><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div>
+            <div class="a-price"><div class="unit"><s>฿350</s><b>฿340</b> / ชิ้น</div><div class="line-total">฿340</div></div></div>
+        </article>
+        <article class="a-row">
+          <div class="thumb t2" role="img" aria-label="พวงกุญแจประเภท 2"></div>
+          <div class="a-head" style="grid-column:2 / span 2">
+            <div><div class="name">พวงกุญแจประเภท 2</div><div class="meta">พวงกุญแจขนาด 7*7 ซม.</div></div>
+            <button class="a-del" type="button" aria-label="นำออก" title="นำออก"><i class="bi bi-trash3"></i></button>
+          </div>
+          <div class="a-foot"><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div>
+            <div class="a-price"><div class="unit">฿120 / ชิ้น</div><div class="line-total">฿120</div></div></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- B -->
+    <section class="opt">
+      <h2>B · ปุ่มนำออกอยู่ข้างจำนวน</h2>
+      <p>การจัดการอยู่แถวล่างรวมกัน (จำนวน · นำออก) · โปรโมชั่นเป็นชิปพื้นเทาตัวเขียว</p>
+      <div class="list">
+        <article class="b-row">
+          <div class="thumb t1" role="img" aria-label="บัตรประจำตัวพนักงาน"></div>
+          <div class="b-body">
+            <div class="b-top"><div class="name">บัตรประจำตัวพนักงาน</div><div class="line-total">฿340</div></div>
+            <div class="meta">ประเภท: เฉพาะกรอบ</div>
+            <span class="b-chip">โปรโมชั่น: ลดราคาพิเศษ</span>
+            <div class="b-foot"><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div><button class="b-del" type="button">นำออก</button><div class="unit"><s>฿350</s><b>฿340</b> / ชิ้น</div></div>
+          </div>
+        </article>
+        <article class="b-row">
+          <div class="thumb t2" role="img" aria-label="พวงกุญแจประเภท 2"></div>
+          <div class="b-body">
+            <div class="b-top"><div class="name">พวงกุญแจประเภท 2</div><div class="line-total">฿120</div></div>
+            <div class="meta">พวงกุญแจขนาด 7*7 ซม.</div>
+            <div class="b-foot"><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div><button class="b-del" type="button">นำออก</button><div class="unit">฿120 / ชิ้น</div></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- C -->
+    <section class="opt">
+      <h2>C · ส่วนลดอยู่กับราคา</h2>
+      <p>ไม่มีป้ายโปรแยก — บอก "ประหยัด ฿10 · ลดราคาพิเศษ" ใต้ราคา · นำออกเป็นปุ่ม × เล็กที่มุมรูป</p>
+      <div class="list">
+        <article class="c-row">
+          <div class="c-media"><div class="thumb t1" role="img" aria-label="บัตรประจำตัวพนักงาน"></div><button class="c-del" type="button" aria-label="นำออก บัตรประจำตัวพนักงาน" title="นำออก"><i class="bi bi-x-lg"></i></button></div>
+          <div><div class="name">บัตรประจำตัวพนักงาน</div><div class="meta">ประเภท: เฉพาะกรอบ</div><div class="unit" style="margin-top:6px"><s>฿350</s><b>฿340</b> / ชิ้น</div><div class="c-save">ประหยัด ฿10 · ลดราคาพิเศษ</div></div>
+          <div class="c-side"><div class="line-total">฿340</div><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div></div>
+        </article>
+        <article class="c-row">
+          <div class="c-media"><div class="thumb t2" role="img" aria-label="พวงกุญแจประเภท 2"></div><button class="c-del" type="button" aria-label="นำออก พวงกุญแจประเภท 2" title="นำออก"><i class="bi bi-x-lg"></i></button></div>
+          <div><div class="name">พวงกุญแจประเภท 2</div><div class="meta">พวงกุญแจขนาด 7*7 ซม.</div><div class="unit" style="margin-top:6px">฿120 / ชิ้น</div></div>
+          <div class="c-side"><div class="line-total">฿120</div><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- D -->
+    <section class="opt">
+      <h2>D · การ์ดแยกชิ้น</h2>
+      <p>แต่ละสินค้าเป็นการ์ด รูปเต็มขอบซ้าย · "นำออก" เป็นข้อความพร้อมไอคอนสีรองชิดขวาล่าง</p>
+      <div class="d-list">
+        <article class="d-card">
+          <div class="thumb t1" role="img" aria-label="บัตรประจำตัวพนักงาน"></div>
+          <div class="d-body">
+            <div class="name">บัตรประจำตัวพนักงาน</div><div class="meta">ประเภท: เฉพาะกรอบ</div>
+            <div class="d-tag">โปรโมชั่น: <b>ลดราคาพิเศษ</b></div>
+            <div class="unit"><s>฿350</s><b>฿340</b> / ชิ้น</div>
+            <div class="d-foot"><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div><span class="line-total">฿340</span><button class="d-del" type="button"><i class="bi bi-trash3"></i>นำออก</button></div>
+          </div>
+        </article>
+        <article class="d-card">
+          <div class="thumb t2" role="img" aria-label="พวงกุญแจประเภท 2"></div>
+          <div class="d-body">
+            <div class="name">พวงกุญแจประเภท 2</div><div class="meta">พวงกุญแจขนาด 7*7 ซม.</div>
+            <div class="unit">฿120 / ชิ้น</div>
+            <div class="d-foot"><div class="qty"><button aria-label="ลด">−</button><span>1</span><button aria-label="เพิ่ม">+</button></div><span class="line-total">฿120</span><button class="d-del" type="button"><i class="bi bi-trash3"></i>นำออก</button></div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.documentElement.dataset.theme = b.dataset.themeSet;
+      document.querySelectorAll('[data-theme-set]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    });
+  });
+</script>
+</body>
+</html>

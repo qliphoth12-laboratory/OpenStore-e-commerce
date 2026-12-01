@@ -523,8 +523,67 @@ function syncSnapIfStale_() {
 
 /* ---------- web app ---------- */
 /** GAS template include helper — used by admin HTML files via <?!= include('admin-shared') ?> */
+/** ค่าสไตล์หน้าแรกที่รองรับ (ต้องตรงกับ normalizeLayoutStyle ใน storefront-layouts.html) */
+function normalizeLayoutStyle_(v) {
+  var s = String(v == null ? '' : v).trim().toLowerCase();
+  if (s === 'night-street' || s === 'nightstreet' || s === 'night_street') s = 'night';
+  return ['classic', 'cinematic', 'gallery', 'night'].indexOf(s) >= 0 ? s : 'classic';
+}
+
+function normalizeTagStyle_(v) {
+  var s = String(v == null ? '' : v).trim().toLowerCase();
+  return ['current', 'diecut', 'offset', 'slant', 'ribbon', 'burst', 'ticket', 'tab', 'capsule', 'frame', 'quiet', 'gallery-burst', 'comic', 'heart', 'hang', 'stamp', 'rosette', 'blob', 'star'].indexOf(s) >= 0 ? s : 'current';
+}
+
+function normalizeSaleBadgeStyle_(v) {
+  return normalizeTagStyle_(v);
+}
+
 function include(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/**
+ * สร้าง template ของหน้า (ใช้ร่วมกันระหว่าง doGet กับ getStorefrontPreviewHtmlRpc)
+ * params = query parameters (token / layout / preview)
+ */
+function buildViewTemplate_(view, params) {
+  const t = HtmlService.createTemplateFromFile(view);
+  const bundle = buildConfigWithProducts_();
+  var _p = params || {};
+
+  t.siteCfgJs    = JSON.stringify(bundle.config);
+  t.siteCfgMeta  = JSON.stringify({ cfgTs: bundle.cfgTs, prodTs: bundle.prodTs });
+  try { t.execUrl = ScriptApp.getService().getUrl(); } catch(_) { t.execUrl = ''; }
+  t.orderToken   = _p.token ? String(_p.token) : '';
+  // สไตล์หน้าแรก — ใส่บน <html> ของ index ตั้งแต่ฝั่ง server เพื่อไม่ให้หน้ากระตุกตอนโหลด
+  var _theme = (bundle.config && bundle.config.theme) || {};
+  t.layoutStyle      = normalizeLayoutStyle_(_theme.layoutStyle);
+  t.tagStyle         = normalizeTagStyle_(_theme.tagStyle);
+  t.saleBadgeStyle   = normalizeSaleBadgeStyle_(_theme.saleBadgeStyle);
+  t.tagMotion        = t.tagStyle === 'current' ? 'off' : 'on';
+  t.saleMotion       = t.saleBadgeStyle === 'current' ? 'off' : 'on';
+  t.layoutBgImg      = (_theme.bgImage || _theme.bgImageDriveFileId) ? '1' : '0';
+  t.layoutBannerCrop = _theme.bannerCropBottom ? '1' : '0';
+  // ?layout=x — ทดสอบสไตล์โดยไม่บันทึก (E2E ใช้) — หน้า GAS อยู่ใน iframe ที่ไม่เห็น query จึงต้องส่งผ่าน server; ไม่ใช้กับ preview ของ edit-store
+  t.layoutOverride   = (_p.layout && _p.preview !== '1') ? normalizeLayoutStyle_(_p.layout) : '';
+  if (t.layoutOverride) t.layoutStyle = t.layoutOverride;
+  // โหมดตัวอย่างสดของ edit-store — ส่งผ่าน data-preview บน <html> (หน้าไม่เห็น query)
+  t.previewMode      = _p.preview === '1' ? '1' : '';
+  return t;
+}
+
+/**
+ * Public: HTML ของหน้าร้านในโหมดตัวอย่าง สำหรับตัวอย่างสดใน edit-store (ใส่ใน iframe ด้วย srcdoc)
+ * — ไม่ซ้อนเว็บแอป GAS ไว้ใน iframe ของเว็บแอป GAS อีกชั้น (เบราว์เซอร์มักบล็อกการยืนยันตัวตนข้ามเว็บ → ขาวเปล่า)
+ * เนื้อหาเหมือนหน้าร้านสาธารณะ จึงไม่ต้องใช้ token
+ */
+function getStorefrontPreviewHtmlRpc() {
+  try {
+    return { ok: true, html: buildViewTemplate_('index', { preview: '1' }).evaluate().getContent() };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
 }
 
 function doGet(e) {
@@ -559,13 +618,7 @@ function doGet(e) {
   }
 
   try {
-    const t = HtmlService.createTemplateFromFile(view);
-    const bundle = buildConfigWithProducts_();
-
-    t.siteCfgJs    = JSON.stringify(bundle.config);
-    t.siteCfgMeta  = JSON.stringify({ cfgTs: bundle.cfgTs, prodTs: bundle.prodTs });
-    try { t.execUrl = ScriptApp.getService().getUrl(); } catch(_) { t.execUrl = ''; }
-    t.orderToken   = (e && e.parameter && e.parameter.token) ? String(e.parameter.token) : '';
+    const t = buildViewTemplate_(view, (e && e.parameter) || {});
 
     // Public views can be embedded; admin/login pages use DEFAULT (blocks external iframes)
     var publicViews = ['index', 'order-view', 'privacy-policy', 'term_and_service'];
@@ -574,8 +627,10 @@ function doGet(e) {
       : HtmlService.XFrameOptionsMode.DEFAULT;
     // Page-view logging is NOT done here — it would add latency to every page
     // serve. The client fires logPageViewRpc asynchronously after render.
+    // GAS ignores <meta name="viewport"> inside the page — without this, phones render at 980px and zoom out
     return t.evaluate()
       .setTitle('Open Storefront')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1')
       .setXFrameOptionsMode(frameMode);
   } catch (err) {
     enqueueLog_('web.render_error', { category:['web'], type:['error'], outcome:'failure',
@@ -859,6 +914,9 @@ function getDefaultSiteConfig_() {
     productsTitle: "รายการสินค้า",
     bannerParallax: { enabled: true, strength: 0.46, scale: 1.08, start: "bottom" },
     theme: {
+      // สไตล์หน้าแรก: classic | cinematic | gallery | night (ดู storefront-layouts.html)
+      layoutStyle: "classic", bannerCropBottom: false,
+      tagStyle: "current", saleBadgeStyle: "current",
       bg: "#ffffff",
       bgImage: "https://pbs.twimg.com/media/GgbB2mfa8AMKPgh?format=jpg&name=4096x4096", bgImageDriveFileId: "", bgSize: "cover", bgRepeat: "no-repeat", bgPosition: "center", bgAttachment: "fixed",
       brand: { logoSize: 48, gap: 5, nudgeY: -4 },
@@ -9842,4 +9900,3 @@ function getOrderGiftsByTokenRpc(orderToken) {
     return { ok:true, gifts: gifts };
   } catch(err) { return { ok:false, error:String(err) }; }
 }
-

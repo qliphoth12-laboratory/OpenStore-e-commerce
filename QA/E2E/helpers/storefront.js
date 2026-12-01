@@ -8,7 +8,9 @@ function requiredConfig(name, value) {
 
 function indexUrl() {
   const baseUrl = requiredConfig('baseUrl', loadE2eConfig().baseUrl).replace(/\/+$/, '');
-  return `${baseUrl}?page=index`;
+  // E2E_LAYOUT=cinematic|gallery|night รันชุดเดิมกับสไตล์หน้าแรกอื่น (?layout= ไม่บันทึกลงร้าน)
+  const layout = process.env.E2E_LAYOUT ? `&layout=${encodeURIComponent(process.env.E2E_LAYOUT)}` : '';
+  return `${baseUrl}?page=index${layout}`;
 }
 
 function adminToken() {

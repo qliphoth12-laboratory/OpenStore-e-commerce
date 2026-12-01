@@ -15,13 +15,13 @@
   <style>
     .searchbox { border-radius: 999px; }
 
-    .table thead th { font-weight: 700; color: #0f172a; border-bottom-color: var(--border); font-size: .85rem; vertical-align: middle; }
+    .table thead th { font-weight: 700; color: var(--ink); border-bottom-color: var(--border); font-size: .85rem; vertical-align: middle; }
     .table tbody td { vertical-align: middle; font-size: .88rem; }
     .table tbody tr { cursor: pointer; transition: background .12s; }
-    .table tbody tr:hover { background: #f8fafc; }
+    .table tbody tr:hover { background: var(--surface-subtle); }
 
     .table-loading-overlay { position:absolute; inset:0; background:rgba(255,255,255,.6); display:flex; align-items:center; justify-content:center; z-index:10; pointer-events:none; }
-    .table-loading-overlay .spinner-border { width:1.75rem; height:1.75rem; border-width:.2rem; color:#6b7280; }
+    .table-loading-overlay .spinner-border { width:1.75rem; height:1.75rem; border-width:.2rem; color:var(--ink-muted); }
     .tbl-wrap-pos { position:relative; }
     tbody.is-loading { opacity:.5; pointer-events:none; }
 
@@ -29,11 +29,11 @@
     .filter-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .filter-tab {
       padding: .3rem .9rem; border-radius: 999px; font-size: .8rem; font-weight: 600;
-      border: 1.5px solid var(--border); background: #fff; color: #374151; cursor: pointer;
+      border: 1.5px solid var(--border); background: #fff; color: var(--ink-secondary); cursor: pointer;
       transition: all .15s;
     }
-    .filter-tab:hover { border-color: #9ca3af; background: #f9fafb; }
-    .filter-tab.active { background: #111827; color: #fff; border-color: #111827; }
+    .filter-tab:hover { border-color: var(--ink-muted); background: var(--surface-subtle); }
+    .filter-tab.active { background: var(--ink); color: #fff; border-color: var(--ink); }
 
     .empty-state { text-align: center; padding: 3rem 1rem; color: var(--muted); }
     .empty-state > i { font-size: 2.5rem; display: block; margin-bottom: .75rem; opacity: .4; }
@@ -41,23 +41,23 @@
     .empty-state-cta i { font-size:.875rem !important; display:inline !important; opacity:1 !important; margin-bottom:0 !important; }
 
     .odm-content { border-radius: 18px; overflow: hidden; }
-    .odm-header { background: #f8fafc; border-bottom: 1px solid rgba(0,0,0,.07); }
+    .odm-header { background: var(--surface-subtle); border-bottom: 1px solid rgba(0,0,0,.07); }
     .odm-section { margin-bottom: 1.25rem; }
     .odm-section-title {
-      font-size: .72rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
-      color: #6b7280; margin-bottom: .6rem;
+      font-size: 12px; font-weight: 700; letter-spacing: normal; text-transform: none;
+      color: var(--ink-muted); margin-bottom: .6rem;
     }
     .odm-info-grid {
       display: grid; grid-template-columns: 1fr 1fr; gap: .35rem .75rem;
     }
     .odm-info-row { display: flex; flex-direction: column; }
-    .odm-info-label { font-size: .72rem; color: #9ca3af; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-    .odm-info-value { font-size: .88rem; color: #111827; font-weight: 500; }
+    .odm-info-label { font-size: 12px; color: var(--ink-muted); font-weight: 600; text-transform: none; letter-spacing: normal; }
+    .odm-info-value { font-size: .88rem; color: var(--ink); font-weight: 500; }
 
     .odm-items-table th, .odm-items-table td { font-size: .82rem; padding: .5rem .6rem; }
-    .odm-items-table thead th { font-weight: 700; color: #374151; background: #f8fafc; }
+    .odm-items-table thead th { font-weight: 700; color: var(--ink-secondary); background: var(--surface-subtle); }
 
-    .odm-total-section { background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; padding: .85rem 1rem; }
+    .odm-total-section { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 12px; padding: .85rem 1rem; }
     .odm-total-line { display: flex; justify-content: space-between; font-size: .88rem; padding: .2rem 0; }
     .odm-total-grand { font-weight: 800; font-size: 1rem; border-top: 1px solid rgba(0,0,0,.1); padding-top: .5rem; margin-top: .25rem; }
 
@@ -65,30 +65,30 @@
     .odm-status-btn {
       flex: 1; min-width: 100px; padding: .55rem .75rem;
       border-radius: 12px; font-weight: 600; font-size: .82rem;
-      border: 2px solid var(--border); background: #fff; color: #374151;
+      border: 2px solid var(--border); background: #fff; color: var(--ink-secondary);
       cursor: pointer; transition: all .15s; text-align: center;
     }
-    .odm-status-btn:hover { border-color: #9ca3af; background: #f9fafb; }
-    .odm-status-btn.active-unpaid   { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
-    .odm-status-btn.active-paid     { background: #dbeafe; border-color: #3b82f6; color: #1e40af; }
-    .odm-status-btn.active-approved { background: #dcfce7; border-color: #22c55e; color: #166534; }
-    .odm-status-btn.active-shipped   { background: #e0f2fe; border-color: #0ea5e9; color: #0369a1; }
+    .odm-status-btn:hover { border-color: var(--ink-muted); background: var(--surface-subtle); }
+    .odm-status-btn.active-unpaid   { background: var(--warning-bg); border-color: #f59e0b; color: var(--warning); }
+    .odm-status-btn.active-paid     { background: var(--info-bg); border-color: #3b82f6; color: #1e40af; }
+    .odm-status-btn.active-approved { background: var(--success-bg); border-color: #22c55e; color: var(--success); }
+    .odm-status-btn.active-shipped   { background: #e0f2fe; border-color: #0ea5e9; color: var(--info); }
     .odm-status-btn.active-delivered { background: #ccfbf1; border-color: #14b8a6; color: #0f766e; }
-    .odm-status-btn.active-rejected  { background: #fee2e2; border-color: #ef4444; color: #991b1b; }
+    .odm-status-btn.active-rejected  { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); }
 
-    .odm-history-item { display: flex; gap: .5rem; align-items: flex-start; font-size: .8rem; color: #374151; margin-bottom: .35rem; }
+    .odm-history-item { display: flex; gap: .5rem; align-items: flex-start; font-size: .8rem; color: var(--ink-secondary); margin-bottom: .35rem; }
     .odm-history-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
     .odm-history-dot.unpaid   { background: #f59e0b; }
     .odm-history-dot.paid     { background: #3b82f6; }
     .odm-history-dot.approved { background: #22c55e; }
     .odm-history-dot.shipped    { background: #0ea5e9; }
     .odm-history-dot.delivered  { background: #14b8a6; }
-    .odm-history-dot.rejected   { background: #ef4444; }
+    .odm-history-dot.rejected   { background: var(--danger); }
     .odm-history-dot.address_updated { background: #8b5cf6; }
     .odm-history-dot.shipping_carrier_changed { background: #f97316; }
 
     .modal-content { border-radius: var(--radius); }
-    .pill { border-radius: 999px; }
+    .pill { border-radius: var(--radius, 6px); }
     .fw-semibold { font-weight: 600 !important; }
 
     .odm-edit-input { border-radius: 8px; font-size: .85rem; border-color: rgba(0,0,0,.15); }
@@ -102,23 +102,79 @@
       padding: 10px; display: flex; gap: 10px; align-items: flex-start; text-align: left;
       transition: border-color .15s, box-shadow .15s, background .15s;
     }
-    .manual-gift-card:hover { border-color: #9ca3af; background: #f9fafb; }
-    .manual-gift-card.active { border-color: #111827; box-shadow: 0 0 0 2px rgba(17,24,39,.08); }
+    .manual-gift-card:hover { border-color: var(--ink-muted); background: var(--surface-subtle); }
+    .manual-gift-card.active { border-color: var(--ink); box-shadow: 0 0 0 2px rgba(17,24,39,.08); }
     .manual-gift-thumb {
-      width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: #f3f4f6;
-      flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #9ca3af;
+      width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: var(--surface-subtle);
+      flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-muted);
     }
     .manual-gift-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .manual-gift-stock {
-      display: inline-flex; align-items: center; gap: 4px; border: 1px solid #e5e7eb;
-      border-radius: 999px; padding: .15rem .5rem; color: #4b5563; font-size: .72rem; font-weight: 600;
-      background: #f9fafb;
+      display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border);
+      border-radius: 999px; padding: .15rem .5rem; color: var(--ink-secondary); font-size: 12px; font-weight: 600;
+      background: var(--surface-subtle);
     }
   </style>
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
 <?!= include('admin-shared') ?>
+<style>
+/* Page-specific visual refinements; behavior and copy remain in place. */
+#tablePanel {
+  overflow:hidden
+}
+#tablePanel>.d-flex:first-child {
+  padding-bottom:var(--space-4);
+  border-bottom:1px solid var(--border)
+}
+#filterTabs {
+  display:flex;
+  flex-wrap:wrap;
+  gap:var(--space-1);
+  min-width:0
+}
+#totalBadge {
+  background:var(--surface-subtle)!important;
+  color:var(--ink)!important;
+  border:1px solid var(--border)
+}
+.odm-section {
+  border-color:var(--border);
+  box-shadow:none
+}
+.odm-section-title>i {
+  display:none
+}
+.odm-info-label,.odm-history-item {
+  color:var(--ink-secondary)
+}
+.odm-status-btn,.manual-gift-card {
+  border-radius:6px
+}
+.manual-gift-card.active {
+  border-color:var(--accent);
+  box-shadow:0 0 0 2px var(--surface-hover)
+}
+@media(max-width:575.98px) {
+  #tablePanel .searchbox {
+    max-width:none!important;
+    width:100%
+  }
+  #filterTabs {
+    width:100%;
+    flex-wrap:nowrap;
+    overflow-x:auto
+  }
+  #orderDetailModal .odm-info-grid {
+    grid-template-columns:minmax(0,1fr)
+  }
+  #orderDetailModal .odm-status-btns {
+    flex-wrap:wrap
+  }
+}
+</style>
+
 
 <div class="app">
 
@@ -209,15 +265,15 @@
           </div>
         </div>
         <div id="orderPgBar" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border)">
-          <div style="font-size:.8rem;color:#6b7280" id="pgInfo"></div>
+          <div style="font-size:.8rem;color:var(--ink-muted)" id="pgInfo"></div>
           <div style="display:flex;align-items:center;gap:8px">
-            <span style="font-size:.8rem;color:#6b7280">แสดง</span>
+            <span style="font-size:.8rem;color:var(--ink-muted)">แสดง</span>
             <select class="form-select form-select-sm" style="width:auto;border-radius:999px" id="pgSize">
               <option value="20" selected>20</option>
               <option value="50">50</option>
               <option value="100">100</option>
             </select>
-            <span style="font-size:.8rem;color:#6b7280">รายการ</span>
+            <span style="font-size:.8rem;color:var(--ink-muted)">รายการ</span>
             <div class="btn-group btn-group-sm" style="margin-left:8px">
               <button class="btn btn-outline-secondary" id="pgPrev">‹</button>
               <button class="btn btn-outline-secondary" id="pgNext">›</button>
@@ -297,10 +353,10 @@
 
           <div id="odmSlipSection" class="d-none" style="margin-top:.75rem">
             <div class="odm-section-title"><i class="bi bi-image me-1"></i>สลิปชำระเงิน</div>
-            <div id="odmSlipImgWrap" style="position:relative;display:inline-block;border-radius:10px;overflow:hidden;min-height:80px;min-width:160px;background:#f3f4f6;max-width:100%">
+            <div id="odmSlipImgWrap" style="position:relative;display:inline-block;border-radius:10px;overflow:hidden;min-height:80px;min-width:160px;background:var(--surface-subtle);max-width:100%">
               <div id="odmSlipShimmer" style="display:none;position:absolute;inset:0;z-index:1;background:linear-gradient(90deg,#f0f0f0 25%,#e8e8e8 37%,#f0f0f0 63%);background-size:800px 100%;animation:shimmer 1.4s ease-in-out infinite;border-radius:10px"></div>
               <img id="odmSlipImg" src="" alt="สลิป"
-                style="max-width:100%;max-height:300px;border-radius:10px;border:1px solid #e5e7eb;display:block;visibility:hidden"
+                style="max-width:100%;max-height:300px;border-radius:10px;border:1px solid var(--border);display:block;visibility:hidden"
                 onclick="openOdmSlipLightbox(this)">
             </div>
           </div>
@@ -434,9 +490,9 @@
           <!-- Tracking info (shown when shipped) -->
           <div id="odmTrackingInfo" style="display:none">
             <!-- Tracking number -->
-            <div class="p-3 rounded-3 mb-3" style="background:#f8fafc;border:1px solid #e5e7eb">
+            <div class="p-3 rounded-3 mb-3" style="background:var(--surface-subtle);border:1px solid var(--border)">
               <div class="text-muted small mb-1">หมายเลขพัสดุ</div>
-              <div id="odmTrackingNumber" class="fw-bold font-monospace" style="letter-spacing:.04em;font-size:.95rem;color:#111827">—</div>
+              <div id="odmTrackingNumber" class="fw-bold font-monospace" style="letter-spacing: normal;font-size:.95rem;color:var(--ink)">—</div>
             </div>
             <div class="d-flex gap-2 flex-wrap">
               <a id="odmTrackingLink" href="#" target="_blank" class="btn btn-sm btn-outline-secondary pill" style="display:none">
@@ -536,7 +592,7 @@
           <div id="mgError" class="text-danger small mt-2 d-none"></div>
         </div>
       </div>
-      <div class="modal-footer" style="background:#f8fafc">
+      <div class="modal-footer" style="background:var(--surface-subtle)">
         <button type="button" class="btn btn-outline-secondary btn-sm pill" data-bs-dismiss="modal">ยกเลิก</button>
         <button type="button" class="btn btn-dark btn-sm pill px-4" id="btnConfirmManualGift">
           <span class="spinner-border spinner-border-sm me-1 d-none" id="mgSaveSpinner"></span>
@@ -551,7 +607,7 @@
 <div class="modal fade" id="editAddressModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered" style="max-width:480px">
     <div class="modal-content" style="border-radius:16px;overflow:hidden">
-      <div class="modal-header" style="background:#f8fafc">
+      <div class="modal-header" style="background:var(--surface-subtle)">
         <div>
           <h5 class="modal-title fw-bold mb-0"><i class="bi bi-geo-alt me-2"></i>แก้ไขที่อยู่จัดส่ง</h5>
           <div class="text-muted small">เลขคำสั่งซื้อ: <span id="eaOrderId">—</span></div>
@@ -598,7 +654,7 @@
         </div>
         <div id="eaSaveError" class="alert alert-danger mt-3 mb-0 d-none" style="font-size:.82rem"></div>
       </div>
-      <div class="modal-footer" style="background:#f8fafc">
+      <div class="modal-footer" style="background:var(--surface-subtle)">
         <button type="button" class="btn btn-outline-secondary btn-sm pill" data-bs-dismiss="modal">ยกเลิก</button>
         <button type="button" class="btn btn-dark btn-sm pill px-4" id="btnSaveAddress" onclick="saveShippingAddress()">
           <span class="spinner-border spinner-border-sm me-1 d-none" id="eaSaveSpinner"></span>
@@ -613,7 +669,7 @@
 <div class="modal fade" id="fulfillmentModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered" style="max-width:480px">
     <div class="modal-content" style="border-radius:16px;overflow:hidden">
-      <div class="modal-header" style="background:#f8fafc">
+      <div class="modal-header" style="background:var(--surface-subtle)">
         <div>
           <h5 class="modal-title fw-bold mb-0"><i class="bi bi-arrow-left-right me-2"></i>เปลี่ยนบริษัทขนส่งจริง</h5>
           <div class="text-muted small">เลขคำสั่งซื้อ: <span id="ffOrderId">—</span></div>
@@ -621,7 +677,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <div class="mb-3 p-2 rounded-3" style="background:#f8fafc;border:1px solid #e5e7eb">
+        <div class="mb-3 p-2 rounded-3" style="background:var(--surface-subtle);border:1px solid var(--border)">
           <div class="text-muted small mb-1">การจัดส่งที่ลูกค้าเลือก (ไม่เปลี่ยนแปลง)</div>
           <div class="fw-semibold small" id="ffOriginalSelection">—</div>
         </div>
@@ -642,7 +698,7 @@
         </div>
         <div id="ffSaveError" class="alert alert-danger mt-3 mb-0 d-none" style="font-size:.82rem"></div>
       </div>
-      <div class="modal-footer" style="background:#f8fafc">
+      <div class="modal-footer" style="background:var(--surface-subtle)">
         <button type="button" class="btn btn-outline-secondary btn-sm pill" data-bs-dismiss="modal">ยกเลิก</button>
         <button type="button" class="btn btn-dark btn-sm pill px-4" id="btnConfirmFulfillment" onclick="confirmFulfillmentChange()">
           <span class="spinner-border spinner-border-sm me-1 d-none" id="ffSaveSpinner"></span>
@@ -657,51 +713,51 @@
 <div class="modal fade" id="productionSummaryModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
     <div class="modal-content" style="border-radius:16px;overflow:hidden">
-      <div class="modal-header flex-column align-items-start gap-1 pb-2" style="background:#fff;border-bottom:1px solid #e5e7eb">
+      <div class="modal-header flex-column align-items-start gap-1 pb-2" style="background:#fff;border-bottom:1px solid var(--border)">
         <div class="d-flex w-100 align-items-start">
           <div class="flex-fill">
-            <h5 class="modal-title fw-bold mb-0" style="color:#111827"><i class="bi bi-clipboard-data me-2"></i>สรุปการผลิต</h5>
-            <div class="small" style="color:#6b7280">ยอดสั่งซื้อรวมของสินค้าและของแถม สำหรับวางแผนการผลิต/จัดเตรียม</div>
+            <h5 class="modal-title fw-bold mb-0" style="color:var(--ink)"><i class="bi bi-clipboard-data me-2"></i>สรุปการผลิต</h5>
+            <div class="small" style="color:var(--ink-muted)">ยอดสั่งซื้อรวมของสินค้าและของแถม สำหรับวางแผนการผลิต/จัดเตรียม</div>
           </div>
           <button type="button" class="btn-close ms-2 mt-1" data-bs-dismiss="modal"></button>
         </div>
-        <div class="w-100 pt-2 mt-1" style="border-top:1px solid #e5e7eb">
-          <div class="small mb-2" style="color:#6b7280;font-weight:500">นับเฉพาะออร์เดอร์สถานะ:</div>
+        <div class="w-100 pt-2 mt-1" style="border-top:1px solid var(--border)">
+          <div class="small mb-2" style="color:var(--ink-muted);font-weight:500">นับเฉพาะออร์เดอร์สถานะ:</div>
           <div class="d-flex flex-wrap gap-2 align-items-center" id="prodSummaryStatusFilter" style="--ps-chk-accent:#111827">
-            <style>#prodSummaryStatusFilter .form-check-input:checked{background-color:#111827;border-color:#111827}#prodSummaryStatusFilter .form-check-input:focus{border-color:#6b7280;box-shadow:0 0 0 .2rem rgba(17,24,39,.15)}</style>
+            <style>#prodSummaryStatusFilter .form-check-input:checked{background-color:var(--ink);border-color:var(--ink)}#prodSummaryStatusFilter .form-check-input:focus{border-color:var(--ink-muted);box-shadow:0 0 0 .2rem rgba(17,24,39,.15)}</style>
             <div class="form-check form-check-inline m-0">
               <input class="form-check-input" type="checkbox" id="psSt-approved" value="approved" checked>
-              <label class="form-check-label small" for="psSt-approved" style="color:#374151">อนุมัติแล้ว</label>
+              <label class="form-check-label small" for="psSt-approved" style="color:var(--ink-secondary)">อนุมัติแล้ว</label>
             </div>
             <div class="form-check form-check-inline m-0">
               <input class="form-check-input" type="checkbox" id="psSt-paid" value="paid">
-              <label class="form-check-label small" for="psSt-paid" style="color:#374151">ชำระแล้ว</label>
+              <label class="form-check-label small" for="psSt-paid" style="color:var(--ink-secondary)">ชำระแล้ว</label>
             </div>
             <div class="form-check form-check-inline m-0">
               <input class="form-check-input" type="checkbox" id="psSt-unpaid" value="unpaid">
-              <label class="form-check-label small" for="psSt-unpaid" style="color:#374151">ยังไม่ชำระ</label>
+              <label class="form-check-label small" for="psSt-unpaid" style="color:var(--ink-secondary)">ยังไม่ชำระ</label>
             </div>
             <div class="form-check form-check-inline m-0">
               <input class="form-check-input" type="checkbox" id="psSt-shipped" value="shipped">
-              <label class="form-check-label small" for="psSt-shipped" style="color:#374151">จัดส่งแล้ว</label>
+              <label class="form-check-label small" for="psSt-shipped" style="color:var(--ink-secondary)">จัดส่งแล้ว</label>
             </div>
             <div class="form-check form-check-inline m-0">
               <input class="form-check-input" type="checkbox" id="psSt-delivered" value="delivered">
-              <label class="form-check-label small" for="psSt-delivered" style="color:#374151">จัดส่งสำเร็จ</label>
+              <label class="form-check-label small" for="psSt-delivered" style="color:var(--ink-secondary)">จัดส่งสำเร็จ</label>
             </div>
             <div class="form-check form-check-inline m-0">
               <input class="form-check-input" type="checkbox" id="psSt-rejected" value="rejected">
-              <label class="form-check-label small" for="psSt-rejected" style="color:#374151">ปฏิเสธ</label>
+              <label class="form-check-label small" for="psSt-rejected" style="color:var(--ink-secondary)">ปฏิเสธ</label>
             </div>
-            <button class="btn btn-sm pill ms-auto" style="background:#111827;color:#fff;border:none" onmouseover="this.style.background='#374151'" onmouseout="this.style.background='#111827'" onclick="_refreshProductionSummary()">
+            <button class="btn btn-sm pill ms-auto" style="background:var(--ink);color:#fff;border:none" onmouseover="this.style.background='var(--ink-secondary)'" onmouseout="this.style.background='var(--ink)'" onclick="_refreshProductionSummary()">
               <i class="bi bi-arrow-clockwise me-1"></i>อัปเดตผล
             </button>
           </div>
         </div>
       </div>
       <div class="modal-body" id="prodSummaryBody" style="background:#fafafa"></div>
-      <div class="modal-footer" style="background:#fff;border-top:1px solid #e5e7eb">
-        <button class="btn btn-sm pill" style="border:1px solid #d1d5db;color:#374151;background:#fff" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='#fff'" data-bs-dismiss="modal">ปิด</button>
+      <div class="modal-footer" style="background:#fff;border-top:1px solid var(--border)">
+        <button class="btn btn-sm pill" style="border:1px solid var(--border);color:var(--ink-secondary);background:#fff" onmouseover="this.style.background='var(--surface-subtle)'" onmouseout="this.style.background='#fff'" data-bs-dismiss="modal">ปิด</button>
       </div>
     </div>
   </div>
@@ -828,25 +884,25 @@
     var info = PROVIDER_LABELS[provider];
     if (info) {
       return '<span style="display:inline-flex;align-items:center;gap:3px;padding:.22rem .6rem;'
-        + 'border-radius:999px;background:#111827;color:#fff;font-size:.67rem;font-weight:700;'
-        + 'letter-spacing:.02em;flex-shrink:0;white-space:nowrap">'
-        + '<i class="bi ' + info.icon + '" style="font-size:.65rem"></i>' + info.text + '</span>';
+        + 'border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:700;'
+        + 'letter-spacing: normal;flex-shrink:0;white-space:nowrap">'
+        + '<i class="bi ' + info.icon + '" style="font-size:12px"></i>' + info.text + '</span>';
     }
     return '<span style="display:inline-flex;align-items:center;gap:3px;padding:.22rem .6rem;'
-      + 'border-radius:999px;background:#f3f4f6;color:#9ca3af;font-size:.67rem;font-weight:600;'
-      + 'border:1px solid #e5e7eb;flex-shrink:0;white-space:nowrap">'
-      + '<i class="bi bi-slash-circle" style="font-size:.65rem"></i>ไม่ติดตาม</span>';
+      + 'border-radius:999px;background:var(--surface-subtle);color:var(--ink-muted);font-size:12px;font-weight:600;'
+      + 'border:1px solid var(--border);flex-shrink:0;white-space:nowrap">'
+      + '<i class="bi bi-slash-circle" style="font-size:12px"></i>ไม่ติดตาม</span>';
   }
 
   function _orderCarrierBadge(initial, color) {
     return '<span style="width:28px;height:28px;border-radius:6px;background:' + color
-      + ';display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:.7rem;color:#fff;flex-shrink:0">'
+      + ';display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#fff;flex-shrink:0">'
       + initial + '</span>';
   }
   function _onOrderCarrierImgErr(img, initial, color) {
     var span = document.createElement('span');
     span.style.cssText = 'width:28px;height:28px;border-radius:6px;background:' + color
-      + ';display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:.7rem;color:#fff;flex-shrink:0';
+      + ';display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#fff;flex-shrink:0';
     span.textContent = initial;
     img.replaceWith(span);
   }
@@ -1514,14 +1570,14 @@
     if (!gifts.length) { listEl.innerHTML = '<div class="text-muted small">— ไม่มีของแถม —</div>'; return; }
     listEl.innerHTML = gifts.map(function(g, idx){
       var pending = !!(g._optimistic || g._pendingAction);
-      var srcLabel = g.source === 'manual' ? '<span class="badge text-bg-secondary" style="font-size:.7rem">เพิ่มโดยแอดมิน</span>' : '<span class="badge text-bg-info" style="font-size:.7rem">ระบบอัตโนมัติ</span>';
+      var srcLabel = g.source === 'manual' ? '<span class="badge text-bg-secondary" style="font-size:12px">เพิ่มโดยแอดมิน</span>' : '<span class="badge text-bg-info" style="font-size:12px">ระบบอัตโนมัติ</span>';
       var info = g.source === 'manual' ? (g.note ? ('หมายเหตุ: '+escHtml(g.note)) : '') : (g.rule_name ? ('เงื่อนไข: '+escHtml(g.rule_name)) : '');
       if (pending) info = (info ? info + ' • ' : '') + '<span class="text-muted"><span class="spinner-border spinner-border-sm me-1" style="width:.75rem;height:.75rem"></span>กำลังบันทึก</span>';
       var imgId = 'odmGiftThumb_' + idx;
-      var imgEl = '<div style="width:48px;height:48px;border-radius:8px;overflow:hidden;background:#f3f4f6;flex-shrink:0">'
+      var imgEl = '<div style="width:48px;height:48px;border-radius:8px;overflow:hidden;background:var(--surface-subtle);flex-shrink:0">'
         + '<img id="'+imgId+'" alt="" data-drive-id="'+escHtml(g.gift_image_drive_file_id||'')+'" data-url="'+escHtml(g.gift_image_url||'')+'" style="width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .2s">'
         + '</div>';
-      return '<div class="d-flex align-items-center gap-2 p-2" style="border:1px solid '+(pending?'#d1d5db':'#e5e7eb')+';border-radius:10px;'+(pending?'background:#f9fafb;':'')+'">'
+      return '<div class="d-flex align-items-center gap-2 p-2" style="border:1px solid '+(pending?'#d1d5db':'#e5e7eb')+';border-radius:10px;'+(pending?'background:var(--surface-subtle);':'')+'">'
         + imgEl
         + '<div class="flex-grow-1"><div class="fw-semibold small">'+escHtml(g.gift_name)+' × '+g.gift_qty+'</div><div class="small text-muted">'+srcLabel+' '+info+'</div></div>'
         + '<button class="btn btn-sm btn-outline-danger" data-rm-gift-snap="'+escHtml(g.gift_snapshot_id)+'" '+(pending?'disabled':'')+'><i class="bi bi-trash"></i></button>'
@@ -1805,13 +1861,13 @@
         var fmtExp   = new Date(exp).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
         expiryBadge.style.display = '';
         if (daysLeft <= 0) {
-          expiryBadge.style.cssText = 'display:;margin-top:.25rem;font-size:.75rem;font-weight:500;color:#991b1b';
+          expiryBadge.style.cssText = 'display:;margin-top:.25rem;font-size:.75rem;font-weight:500;color:var(--danger)';
           expiryBadge.innerHTML = '<i class="bi bi-lock-fill me-1"></i>ลิงก์คำสั่งซื้อหมดอายุแล้ว (' + fmtExp + ')';
         } else if (daysLeft <= 7) {
-          expiryBadge.style.cssText = 'display:;margin-top:.25rem;font-size:.75rem;font-weight:500;color:#b45309';
+          expiryBadge.style.cssText = 'display:;margin-top:.25rem;font-size:.75rem;font-weight:500;color:var(--warning)';
           expiryBadge.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>ลิงก์คำสั่งซื้อหมดอายุใน ' + daysLeft + ' วัน (' + fmtExp + ')';
         } else {
-          expiryBadge.style.cssText = 'display:;margin-top:.25rem;font-size:.75rem;font-weight:500;color:#6b7280';
+          expiryBadge.style.cssText = 'display:;margin-top:.25rem;font-size:.75rem;font-weight:500;color:var(--ink-muted)';
           expiryBadge.innerHTML = '<i class="bi bi-clock me-1"></i>ลิงก์คำสั่งซื้อหมดอายุ ' + fmtExp;
         }
       }
@@ -1861,7 +1917,7 @@
         var hasPromo   = !!item.promotion;
         itemsHtml += '<tr>';
         itemsHtml += '<td class="pe-1" style="width:56px">'
-          + '<div style="width:48px;height:48px;border-radius:8px;overflow:hidden;background:#f3f4f6;flex-shrink:0">'
+          + '<div style="width:48px;height:48px;border-radius:8px;overflow:hidden;background:var(--surface-subtle);flex-shrink:0">'
           + '<img id="odm-item-thumb-' + idx + '" alt=""'
           + ' data-drive-id="' + escapeHtml(item.image_drive_file_id || '') + '"'
           + ' data-img-url="' + escapeHtml(item.image_url || '') + '"'
@@ -1873,7 +1929,7 @@
           itemsHtml += '<div class="text-muted" style="font-size:.75rem">' + escapeHtml(item.variant_info) + '</div>';
         }
         if (hasPromo) {
-          itemsHtml += '<div class="text-muted" style="font-size:.7rem;color:#c2410c !important;margin-top:2px">'
+          itemsHtml += '<div class="text-muted" style="font-size:12px;color:#c2410c !important;margin-top:2px">'
             + '<i class="bi bi-tag-fill"></i> ' + escapeHtml(item.promotion.name || 'โปรโมชั่น') + '</div>';
         }
         itemsHtml += '</td>';
@@ -1929,12 +1985,12 @@
           ? '<img src="' + escapeHtml(logoUrl) + '" style="width:32px;height:32px;object-fit:contain;border-radius:6px;flex-shrink:0" onerror="_onOrderCarrierImgErr(this,' + JSON.stringify(initials) + ',' + JSON.stringify(logoColor) + ')">'
           : _orderCarrierBadge(initials, logoColor);
         shipHtml += ''
-          + '<div style="display:flex;align-items:center;justify-content:space-between;padding:.5rem .75rem;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px">'
+          + '<div style="display:flex;align-items:center;justify-content:space-between;padding:.5rem .75rem;background:var(--surface-subtle);border:1px solid var(--border);border-radius:10px">'
           +   '<div style="display:flex;align-items:center;gap:10px">'
           +     logoHtml
           +     '<div>'
           +       '<div style="font-weight:700;font-size:.85rem">' + escapeHtml(s.company_name || '—') + '</div>'
-          +       '<div style="font-size:.75rem;color:#6b7280">' + escapeHtml(s.method_name || '—') + '</div>'
+          +       '<div style="font-size:.75rem;color:var(--ink-muted)">' + escapeHtml(s.method_name || '—') + '</div>'
           +     '</div>'
           +     _buildProviderTag(trackingProvider)
           +   '</div>'
@@ -1953,8 +2009,8 @@
     // Restore odmSlipImgWrap to original structure in case a previous async callback destroyed it
     var slipWrap = document.getElementById('odmSlipImgWrap');
     if (!document.getElementById('odmSlipImg')) {
-      slipWrap.innerHTML = '<div id="odmSlipShimmer" style="display:none;position:absolute;inset:0;background:linear-gradient(90deg,#f3f4f6 25%,#e5e7eb 50%,#f3f4f6 75%);background-size:200% 100%;animation:shimmer 1.2s infinite"></div>'
-        + '<img id="odmSlipImg" src="" alt="สลิป" style="max-width:100%;max-height:300px;border-radius:10px;border:1px solid #e5e7eb;display:block;visibility:hidden" onclick="openOdmSlipLightbox(this)">';
+      slipWrap.innerHTML = '<div id="odmSlipShimmer" style="display:none;position:absolute;inset:0;background:linear-gradient(90deg,var(--surface-subtle) 25%,var(--border) 50%,var(--surface-subtle) 75%);background-size:200% 100%;animation:shimmer 1.2s infinite"></div>'
+        + '<img id="odmSlipImg" src="" alt="สลิป" style="max-width:100%;max-height:300px;border-radius:10px;border:1px solid var(--border);display:block;visibility:hidden" onclick="openOdmSlipLightbox(this)">';
     }
     // Reset state from any previous order's error display
     var slipImg = document.getElementById('odmSlipImg');
@@ -1992,7 +2048,7 @@
             if (wrap && !wrap.querySelector('.slip-not-found')) {
               var msg = document.createElement('div');
               msg.className = 'slip-not-found';
-              msg.style.cssText = 'display:flex;align-items:center;justify-content:center;height:80px;color:#9ca3af;font-size:.82rem';
+              msg.style.cssText = 'display:flex;align-items:center;justify-content:center;height:80px;color:var(--ink-muted);font-size:.82rem';
               msg.innerHTML = '<i class="bi bi-image me-2"></i>ไม่พบไฟล์สลิป';
               wrap.appendChild(msg);
             }
@@ -2004,7 +2060,7 @@
           if (wrap && !wrap.querySelector('.slip-not-found')) {
             var msg = document.createElement('div');
             msg.className = 'slip-not-found';
-            msg.style.cssText = 'display:flex;align-items:center;justify-content:center;height:80px;color:#9ca3af;font-size:.82rem';
+            msg.style.cssText = 'display:flex;align-items:center;justify-content:center;height:80px;color:var(--ink-muted);font-size:.82rem';
             msg.innerHTML = '<i class="bi bi-image me-2"></i>ไม่พบไฟล์สลิป';
             wrap.appendChild(msg);
           }
@@ -2068,7 +2124,7 @@
       var trackingProvider = matchedCompany ? (matchedCompany.tracking_provider || (matchedCompany.auto_tracking === true ? 'aftership' : '')) : (_ff ? (_ff.tracking_provider || '') : '');
       var carrierLeftHtml = '<div class="d-flex align-items-center gap-2">' + logoHtml
         + '<div><div class="fw-bold small">' + escapeHtml(carrierName) + '</div>'
-        + '<div class="text-muted" style="font-size:.72rem">' + escapeHtml(carrierId !== 'other' ? (bc ? bc.name : carrierId) : 'กำหนดเอง') + '</div></div></div>';
+        + '<div class="text-muted" style="font-size:12px">' + escapeHtml(carrierId !== 'other' ? (bc ? bc.name : carrierId) : 'กำหนดเอง') + '</div></div></div>';
 
       if (o.status === 'approved') {
         // ซ่อน ship form ไว้ก่อน — แสดงเมื่อกดปุ่ม "จัดส่งแล้ว" เท่านั้น
@@ -2092,7 +2148,7 @@
         var aftershipTagEl = document.getElementById('odmAftershipTag');
         if (carrierInfoEl) carrierInfoEl.innerHTML = logoHtml
           + '<div><div class="fw-bold small">' + escapeHtml(carrierName) + '</div>'
-          + '<div class="text-muted" style="font-size:.72rem">' + escapeHtml(carrierId !== 'other' ? (bc ? bc.name : carrierId) : 'กำหนดเอง') + '</div></div>';
+          + '<div class="text-muted" style="font-size:12px">' + escapeHtml(carrierId !== 'other' ? (bc ? bc.name : carrierId) : 'กำหนดเอง') + '</div></div>';
         if (aftershipTagEl) aftershipTagEl.innerHTML = _buildProviderTag(tdProvider);
 
         document.getElementById('odmTrackingNumber').textContent = td.tracking_number || '—';
@@ -2621,11 +2677,11 @@
       +   logoHtml
       +   '<div>'
       +     '<div style="font-weight:700;font-size:.85rem">' + escapeHtml(ff.company_name || '—') + '</div>'
-      +     '<div style="font-size:.75rem;color:#6b7280">' + escapeHtml(ff.method_name || '—') + '</div>'
+      +     '<div style="font-size:.75rem;color:var(--ink-muted)">' + escapeHtml(ff.method_name || '—') + '</div>'
       +   '</div>'
       + '</div>'
-      + (meta.length ? '<div style="font-size:.72rem;color:#9a3412">' + meta.join(' · ') + '</div>' : '')
-      + (ff.reason ? '<div style="font-size:.72rem;color:#6b7280">เหตุผล: ' + escapeHtml(ff.reason) + '</div>' : '');
+      + (meta.length ? '<div style="font-size:12px;color:#9a3412">' + meta.join(' · ') + '</div>' : '')
+      + (ff.reason ? '<div style="font-size:12px;color:var(--ink-muted)">เหตุผล: ' + escapeHtml(ff.reason) + '</div>' : '');
   }
 
   function openFulfillmentModal() {
@@ -2813,7 +2869,7 @@
         : (item.imgUrl ? '<img src="' + esc(item.imgUrl) + '" class="ri" alt="">' : '<span class="ri"></span>');
       var hasPromo = !!item.promotion && item.basePrice && item.basePrice !== item.unitPrice;
       var priceLine = hasPromo
-        ? (fmtMoney(item.unitPrice) + ' <span style="color:#9ca3af;text-decoration:line-through;font-size:.8em">' + fmtMoney(item.basePrice) + '</span>')
+        ? (fmtMoney(item.unitPrice) + ' <span style="color:var(--ink-muted);text-decoration:line-through;font-size:.8em">' + fmtMoney(item.basePrice) + '</span>')
         : fmtMoney(item.unitPrice);
       var promoTag = item.promotion
         ? '<div class="riv" style="color:#c2410c">' + esc(item.promotion.name || '\u0e42\u0e1b\u0e23\u0e42\u0e21\u0e0a\u0e31\u0e48\u0e19') + '</div>'
@@ -2852,12 +2908,12 @@
     var addrHtml = (shippingName || addrParts.length)
       ? '<div class="ra"><div class="rat">' + PIN_SVG + '\u0e08\u0e31\u0e14\u0e2a\u0e48\u0e07\u0e44\u0e1b\u0e17\u0e35\u0e48</div>'
         + (shippingName ? '<div style="font-weight:600">' + esc(shippingName) + '</div>' : '')
-        + (addrParts.length ? '<div style="color:#374151">' + addrParts.map(esc).join(' ') + '</div>' : '')
-        + (customerNotes ? '<div style="margin-top:4px;color:#6b7280">\u0e2b\u0e21\u0e32\u0e22\u0e40\u0e2b\u0e15\u0e38: ' + esc(customerNotes) + '</div>' : '')
+        + (addrParts.length ? '<div style="color:var(--ink-secondary)">' + addrParts.map(esc).join(' ') + '</div>' : '')
+        + (customerNotes ? '<div style="margin-top:4px;color:var(--ink-muted)">\u0e2b\u0e21\u0e32\u0e22\u0e40\u0e2b\u0e15\u0e38: ' + esc(customerNotes) + '</div>' : '')
         + '</div>'
       : '';
     var linkHtml = orderViewUrl
-      ? '<div class="rl"><a href="' + esc(orderViewUrl) + '" style="color:#374151;font-size:11px;text-decoration:none">\u0e14\u0e39\u0e23\u0e32\u0e22\u0e25\u0e30\u0e40\u0e2d\u0e35\u0e22\u0e14\u0e41\u0e25\u0e30\u0e0a\u0e33\u0e23\u0e30\u0e40\u0e07\u0e34\u0e19 &rarr;</a></div>'
+      ? '<div class="rl"><a href="' + esc(orderViewUrl) + '" style="color:var(--ink-secondary);font-size:12px;text-decoration:none">\u0e14\u0e39\u0e23\u0e32\u0e22\u0e25\u0e30\u0e40\u0e2d\u0e35\u0e22\u0e14\u0e41\u0e25\u0e30\u0e0a\u0e33\u0e23\u0e30\u0e40\u0e07\u0e34\u0e19 &rarr;</a></div>'
       : '';
     var totalsHtml = isLastPage
       ? '<hr class="rdiv">'
@@ -2871,37 +2927,37 @@
         + linkHtml
       : '<div class="rmore">รายการต่อในหน้าถัดไป</div>';
     return '<style>'
-      + '.rw{font-family:\'Noto Sans Thai\',\'Zen Maru Gothic\',Sarabun,sans-serif;background:#fff;padding:40px 48px;color:#111827;line-height:1.5;width:760px;height:1074px;box-sizing:border-box;overflow:hidden}'
+      + '.rw{font-family:\'Noto Sans Thai\',\'Zen Maru Gothic\',Sarabun,sans-serif;background:#fff;padding:40px 48px;color:var(--ink);line-height:1.5;width:760px;height:1074px;box-sizing:border-box;overflow:hidden}'
       + '.rhdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}'
-      + '.rshop{font-size:22px;font-weight:800;color:#111827}'
-      + '.rsub{font-size:11px;color:#9ca3af;letter-spacing:.08em;text-transform:uppercase;margin-top:2px}'
-      + '.rmeta{font-size:12px;color:#6b7280;text-align:right}'
-      + '.rmid{font-weight:700;color:#111827;font-size:13px}'
-      + '.rpage{margin-top:4px;font-size:11px;color:#9ca3af}'
-      + '.rdiv{border:none;border-top:1px solid #e5e7eb;margin:14px 0}'
-      + '.rlbl{font-size:10px;color:#9ca3af;text-transform:uppercase;letter-spacing:.07em;font-weight:600;margin-bottom:8px}'
+      + '.rshop{font-size:22px;font-weight:800;color:var(--ink)}'
+      + '.rsub{font-size:12px;color:var(--ink-muted);letter-spacing: normal;text-transform: none;margin-top:2px}'
+      + '.rmeta{font-size:12px;color:var(--ink-muted);text-align:right}'
+      + '.rmid{font-weight:700;color:var(--ink);font-size:13px}'
+      + '.rpage{margin-top:4px;font-size:12px;color:var(--ink-muted)}'
+      + '.rdiv{border:none;border-top:1px solid var(--border);margin:14px 0}'
+      + '.rlbl{font-size:12px;color:var(--ink-muted);text-transform: none;letter-spacing: normal;font-weight:600;margin-bottom:8px}'
       + '.rtbl{width:100%;border-collapse:collapse}'
-      + '.rtbl td{padding:9px 0;border-bottom:1px solid #f3f4f6;vertical-align:middle}'
+      + '.rtbl td{padding:9px 0;border-bottom:1px solid var(--surface-subtle);vertical-align:middle}'
       + '.rtbl tr.last td{border-bottom:none}'
-      + '.ri{width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;background:#f3f4f6;display:block}'
-      + '.rit{font-size:13px;font-weight:600;color:#111827}'
-      + '.riv{font-size:11px;color:#6b7280;margin-top:2px}'
-      + '.riq{font-size:11px;color:#9ca3af;margin-top:2px}'
-      + '.ris{font-size:13px;font-weight:700;text-align:right;white-space:nowrap;padding-left:12px;color:#111827}'
+      + '.ri{width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--border);background:var(--surface-subtle);display:block}'
+      + '.rit{font-size:13px;font-weight:600;color:var(--ink)}'
+      + '.riv{font-size:12px;color:var(--ink-muted);margin-top:2px}'
+      + '.riq{font-size:12px;color:var(--ink-muted);margin-top:2px}'
+      + '.ris{font-size:13px;font-weight:700;text-align:right;white-space:nowrap;padding-left:12px;color:var(--ink)}'
       + '.rgifts{width:100%}'
-      + '.rgrow{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:8px 0;border-bottom:1px solid #f3f4f6}'
+      + '.rgrow{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:8px 0;border-bottom:1px solid var(--surface-subtle)}'
       + '.rgrow:last-child{border-bottom:none}'
-      + '.rgname{font-size:13px;font-weight:600;color:#111827}'
-      + '.rgdetail{font-size:11px;color:#6b7280;margin-top:2px;overflow-wrap:anywhere}'
-      + '.rgsource{font-size:10px;color:#9ca3af;text-align:right;white-space:nowrap;flex-shrink:0}'
-      + '.rtots{background:#f9fafb;border-radius:8px;padding:12px 16px;margin-top:4px}'
-      + '.rtr{display:flex;justify-content:space-between;font-size:13px;padding:4px 0;gap:16px;color:#374151}'
+      + '.rgname{font-size:13px;font-weight:600;color:var(--ink)}'
+      + '.rgdetail{font-size:12px;color:var(--ink-muted);margin-top:2px;overflow-wrap:anywhere}'
+      + '.rgsource{font-size:12px;color:var(--ink-muted);text-align:right;white-space:nowrap;flex-shrink:0}'
+      + '.rtots{background:var(--surface-subtle);border-radius:8px;padding:12px 16px;margin-top:4px}'
+      + '.rtr{display:flex;justify-content:space-between;font-size:13px;padding:4px 0;gap:16px;color:var(--ink-secondary)}'
       + '.rtr span:last-child{font-weight:600}'
-      + '.rgrand{display:flex;justify-content:space-between;font-size:15px;font-weight:800;color:#111827;border-top:2px solid #111827;padding-top:10px;margin-top:8px}'
-      + '.ra{margin-top:16px;background:#f9fafb;border:1px solid #e5e7eb;padding:12px 14px;border-radius:8px;font-size:12px;line-height:1.8;color:#374151}'
-      + '.rat{font-size:11px;font-weight:700;color:#374151;margin-bottom:4px}'
-      + '.rl{margin-top:20px;padding-top:16px;border-top:1px solid #f3f4f6;text-align:center}'
-      + '.rmore{margin-top:16px;padding:10px 14px;border:1px dashed #d1d5db;border-radius:8px;text-align:center;font-size:12px;color:#6b7280}'
+      + '.rgrand{display:flex;justify-content:space-between;font-size:15px;font-weight:800;color:var(--ink);border-top:2px solid var(--ink);padding-top:10px;margin-top:8px}'
+      + '.ra{margin-top:16px;background:var(--surface-subtle);border:1px solid var(--border);padding:12px 14px;border-radius:8px;font-size:12px;line-height:1.8;color:var(--ink-secondary)}'
+      + '.rat{font-size:12px;font-weight:700;color:var(--ink-secondary);margin-bottom:4px}'
+      + '.rl{margin-top:20px;padding-top:16px;border-top:1px solid var(--surface-subtle);text-align:center}'
+      + '.rmore{margin-top:16px;padding:10px 14px;border:1px dashed var(--border);border-radius:8px;text-align:center;font-size:12px;color:var(--ink-muted)}'
       + '</style>'
       + '<div class="rw">'
       + '<div class="rhdr">'
@@ -3166,8 +3222,8 @@
   // Thumbnail cell — placeholder icon shown until the (lazy-loaded) image arrives.
   function _psThumbCell(driveId, imgUrl, isGift) {
     var icon = isGift ? 'bi-gift' : 'bi-image';
-    return '<div style="width:40px;height:40px;border-radius:8px;background:#f3f4f6;overflow:hidden;position:relative;flex-shrink:0">'
-      + '<span class="ps-thumb-ph" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cbd5e1">'
+    return '<div style="width:40px;height:40px;border-radius:8px;background:var(--surface-subtle);overflow:hidden;position:relative;flex-shrink:0">'
+      + '<span class="ps-thumb-ph" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--border)">'
       + '<i class="bi ' + icon + '"></i></span>'
       + '<img data-ps-thumb data-drive-id="' + escapeHtml(driveId || '') + '" data-img-url="' + escapeHtml(imgUrl || '') + '"'
       + ' alt="" style="width:100%;height:100%;object-fit:cover;display:block;position:relative;opacity:0;transition:opacity .2s">'
@@ -3227,7 +3283,7 @@
       + '<div class="flex-fill border rounded-3 p-2 px-3" style="min-width:130px">'
       +   '<div class="text-muted small">ออร์เดอร์ที่นับ</div>'
       +   '<div class="fw-bold" style="font-size:1.1rem">' + (Number(r.orderCount)||0).toLocaleString() + '</div>'
-      +   (_psStatusTags ? '<div class="text-muted" style="font-size:.7rem;margin-top:2px">สถานะ: ' + escapeHtml(_psStatusTags) + '</div>' : '')
+      +   (_psStatusTags ? '<div class="text-muted" style="font-size:12px;margin-top:2px">สถานะ: ' + escapeHtml(_psStatusTags) + '</div>' : '')
       + '</div>'
       + '<div class="flex-fill border rounded-3 p-2 px-3" style="min-width:130px">'
       +   '<div class="text-muted small">สินค้ารวม (ชิ้น)</div>'
@@ -3338,8 +3394,8 @@
     if (!products.length) { list.innerHTML = '<div class="text-muted text-center py-4 small">ไม่พบสินค้า</div>'; return; }
     list.innerHTML = products.map(function(p) {
       var thumb = (p.image_drive_file_id || p.image_url)
-        ? '<img data-stock-drive="' + (p.image_drive_file_id||'') + '" data-stock-url="' + (p.image_url||'') + '" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0;background:#f3f4f6">'
-        : '<div style="width:64px;height:64px;border-radius:10px;background:#f3f4f6;flex-shrink:0"></div>';
+        ? '<img data-stock-drive="' + (p.image_drive_file_id||'') + '" data-stock-url="' + (p.image_url||'') + '" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0;background:var(--surface-subtle)">'
+        : '<div style="width:64px;height:64px;border-radius:10px;background:var(--surface-subtle);flex-shrink:0"></div>';
       var prodStock = (p.stock !== undefined && p.stock !== null) ? p.stock : -1;
       var stockVal = prodStock === -1 ? '' : prodStock;
       var hasVariants = (p.variants || []).some(function(g) { return g.options && g.options.length; });
@@ -3349,11 +3405,11 @@
       if (hasVariants && skuRows.length) {
         // One stock per combination (SKU), e.g. "S / ดำ", matching what checkout deducts.
         if (skuRows.some(function(r) { return r.needs_review; })) {
-          variantsHtml += '<div class="alert alert-warning py-1 px-2 mt-2 mb-0" style="font-size:.72rem">'
+          variantsHtml += '<div class="alert alert-warning py-1 px-2 mt-2 mb-0" style="font-size:12px">'
             + '<i class="bi bi-exclamation-triangle me-1"></i>สินค้านี้เคยนับสต็อกแยกตามกลุ่ม ระบบจึงคัดลอกจำนวนเดิมมาใส่ให้ทุกแบบไว้ก่อน'
             + ' กรุณาตรวจสอบจำนวนแล้วกดบันทึก เพื่อเริ่มนับสต็อกแยกตามแต่ละแบบ</div>';
         }
-        variantsHtml += '<div class="mt-2 ps-2 border-start border-2 d-flex flex-wrap gap-2" style="border-color:#e5e7eb!important">';
+        variantsHtml += '<div class="mt-2 ps-2 border-start border-2 d-flex flex-wrap gap-2" style="border-color:var(--border)!important">';
         skuRows.forEach(function(r) {
           var sStock = Number(r.stock);
           if (sStock === -1) variantHasInfinite = true; else variantTotal += Math.max(0, sStock);
@@ -3361,15 +3417,15 @@
           variantsHtml += '<span style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + escHtml(r.label) + '">' + escHtml(r.label) + '</span>';
           variantsHtml += '<div class="input-group input-group-sm" style="width:90px">';
           variantsHtml += '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + (sStock === -1 ? '' : sStock) + '" data-pid="' + escHtml(p.id) + '" data-field="sku" data-key="' + escHtml(r.key) + '">';
-          variantsHtml += '<span class="input-group-text" style="font-size:.7rem;padding:2px 5px">ชิ้น</span>';
+          variantsHtml += '<span class="input-group-text" style="font-size:12px;padding:2px 5px">ชิ้น</span>';
           variantsHtml += '</div></div>';
         });
         variantsHtml += '</div>';
       }
       if (!skuRows.length) (p.variants || []).forEach(function(g) {
         if (!(g.options && g.options.length)) return;
-        variantsHtml += '<div class="mt-2 ps-2 border-start border-2" style="border-color:#e5e7eb!important">';
-        variantsHtml += '<div class="text-muted small mb-1" style="font-size:.72rem">' + g.name + '</div>';
+        variantsHtml += '<div class="mt-2 ps-2 border-start border-2" style="border-color:var(--border)!important">';
+        variantsHtml += '<div class="text-muted small mb-1" style="font-size:12px">' + g.name + '</div>';
         variantsHtml += '<div class="d-flex flex-wrap gap-2">';
         g.options.forEach(function(o) {
           var oStock = (o.stock !== undefined && o.stock !== null) ? Number(o.stock) : -1;
@@ -3379,7 +3435,7 @@
           variantsHtml += '<span style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + o.label + '</span>';
           variantsHtml += '<div class="input-group input-group-sm" style="width:90px">';
           variantsHtml += '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + oVal + '" data-pid="' + p.id + '" data-field="variant" data-label="' + o.label.replace(/"/g,'&quot;') + '">';
-          variantsHtml += '<span class="input-group-text" style="font-size:.7rem;padding:2px 5px">ชิ้น</span>';
+          variantsHtml += '<span class="input-group-text" style="font-size:12px;padding:2px 5px">ชิ้น</span>';
           variantsHtml += '</div></div>';
         });
         variantsHtml += '</div></div>';
@@ -3390,18 +3446,18 @@
         mainStockHtml =
           '<span class="text-muted small" style="flex-shrink:0">สินค้าหลัก:</span>' +
           '<div class="input-group input-group-sm" style="width:110px">' +
-          '<input type="text" class="form-control form-control-sm" value="' + totalText + '" data-pid="' + p.id + '" data-field="product" readonly disabled style="background:#f3f4f6;color:#6b7280;cursor:default">' +
-          '<span class="input-group-text" style="font-size:.7rem;padding:2px 5px">ชิ้น</span>' +
+          '<input type="text" class="form-control form-control-sm" value="' + totalText + '" data-pid="' + p.id + '" data-field="product" readonly disabled style="background:var(--surface-subtle);color:var(--ink-muted);cursor:default">' +
+          '<span class="input-group-text" style="font-size:12px;padding:2px 5px">ชิ้น</span>' +
           '</div>' +
-          '<span class="text-muted" style="font-size:.65rem">(ผลรวม variant)</span>';
+          '<span class="text-muted" style="font-size:12px">(ผลรวม variant)</span>';
       } else {
         mainStockHtml =
           '<span class="text-muted small" style="flex-shrink:0">สินค้าหลัก:</span>' +
           '<div class="input-group input-group-sm" style="width:110px">' +
           '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + stockVal + '" data-pid="' + p.id + '" data-field="product">' +
-          '<span class="input-group-text" style="font-size:.7rem;padding:2px 5px">ชิ้น</span>' +
+          '<span class="input-group-text" style="font-size:12px;padding:2px 5px">ชิ้น</span>' +
           '</div>' +
-          '<span class="text-muted" style="font-size:.65rem">(-1 หรือว่าง = ไม่จำกัด)</span>';
+          '<span class="text-muted" style="font-size:12px">(-1 หรือว่าง = ไม่จำกัด)</span>';
       }
       return '<div class="border rounded-3 p-3" style="background:#fff">' +
         '<div class="d-flex align-items-center gap-3">' +

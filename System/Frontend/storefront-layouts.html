@@ -1,0 +1,517 @@
+<style id="sf-layouts">
+  /* ===========================================================================
+     Storefront layouts — สไตล์หน้าแรกที่เจ้าของร้านเลือกใน edit-store (theme.layoutStyle)
+       classic   = หน้าร้านปกติ (sidebar โปรไฟล์ซ้าย)
+       cinematic = แบนเนอร์เต็มจอ ตัวอักษรมีเชิง โปรไฟล์เป็นส่วน "เกี่ยวกับร้าน" ท้ายหน้า
+       gallery   = สว่าง เรียบ แบนเนอร์อยู่ในกรอบมน แถบประกาศของแถม + แถบคำอธิบายร้าน
+       night     = ธีมมืด แบนเนอร์ใช้รูปพื้นหลังร้าน โปรไฟล์อยู่ล่างแบนเนอร์
+     ใช้ร่วมกันโดย index.html และ edit-store.html ผ่านแท็ก include('storefront-layouts') ของ GAS (ห้ามเขียนแท็ก scriptlet ในไฟล์นี้)
+     กติกา: สีทั้งหมดมาจากตัวแปรที่ applyTheme ตั้ง (ตั้งค่าได้ใน edit-store) — ไฟล์นี้กำหนดแค่การจัดวาง
+     selector ระบุชื่อสไตล์ตรง ๆ เสมอ (ไม่ใช้ :not) เพราะตอนเปิดไฟล์ดิบ data-layout ยังเป็นข้อความ template
+     =========================================================================== */
+  :root { --sfl-serif: 'Noto Serif Thai', Georgia, serif; }
+
+  /* ---------- ช่องวางโปรไฟล์/ส่วนเสริม — แสดงเฉพาะสไตล์ของตัวเอง ---------- */
+  .sfl-slot, #sfAnnounce { display: none; }
+  html[data-layout="cinematic"] #sfAbout,
+  html[data-layout="gallery"] #sfAboutBar,
+  html[data-layout="night"] #sfHeroProfile { display: block; }
+  html[data-layout="gallery"] #sfAnnounce.has-data { display: block; }
+  .sfl-slot .profile-sidebar { position: static; top: auto; margin: 0; z-index: auto; }
+  .sfl-slot .profile-sidebar-inner {
+    padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none; animation: none;
+  }
+  .sfl-slot .social-pill { width: auto; padding: 9px 16px; }
+  .sfl-slot .social-pill::after { display: none; }
+
+  /* ---------- ส่วนกลางของ 3 สไตล์ใหม่ ---------- */
+  html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) .profile-layout { grid-template-columns: minmax(0, 1fr); }
+  html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) .sidebar-main { padding-top: clamp(40px, 6vw, 72px); }
+  html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) #shop { scroll-margin-top: calc(var(--nav-h) + 16px); }
+  @media (min-width: 992px) {
+    html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) #productGrid > .col { flex: 0 0 25%; max-width: 25%; }
+  }
+  @media (min-width: 768px) and (max-width: 991.98px) {
+    html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) #productGrid > .col { flex: 0 0 33.3333%; max-width: 33.3333%; }
+  }
+  html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) .product-card h3 { min-height: 0; }
+
+  /* Classic: ชื่อร้าน + โลโก้อยู่ในกล่องโปรไฟล์แล้ว — ไม่ซ้ำบน header */
+  html[data-layout="classic"] .sf-nav-brand { display: none; }
+
+  /* header เต็มความกว้าง (ไม่ใช่กล่องลอย) */
+  html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) .sf-nav.navbar { padding: 0; }
+  html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) .sf-nav-inner {
+    width: 100%; min-height: var(--nav-h); border-radius: 0; border-width: 0 0 1px; box-shadow: none;
+    padding: 8px max(var(--gutter), calc((100% - var(--container)) / 2));
+  }
+  /* ปุ่มบน header ห้ามตัดบรรทัด (edit-store มีปุ่มกลับ/ตั้งค่าร้านเพิ่ม) */
+  .nav-action-bar .btn, .sf-nav #mnavTop .nav-link { white-space: nowrap; }
+  /* โลโก้กลาง ลิงก์ซ้าย ปุ่มขวา (จอกว้างพอ; ต่ำกว่านี้ใช้ header แบบเดิม)
+     คอลัมน์ขวากว้างอย่างน้อยเท่าปุ่มทั้งหมด — โลโก้เลื่อนซ้ายเล็กน้อยได้ แต่ปุ่มไม่ถูกบีบ */
+  @media (min-width: 1200px) {
+    html:is([data-layout="cinematic"], [data-layout="gallery"]) .sf-nav-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); column-gap: 16px; align-items: center; }
+    html:is([data-layout="cinematic"], [data-layout="gallery"]) .sf-nav #mnavTop { min-width: 0; overflow: hidden; }
+    html:is([data-layout="cinematic"], [data-layout="gallery"]) .sf-nav-brand { grid-column: 2; grid-row: 1; margin-right: 0; justify-self: center; }
+    html:is([data-layout="cinematic"], [data-layout="gallery"]) .sf-nav #mnavTop { grid-column: 1; grid-row: 1; justify-self: start; }
+    html:is([data-layout="cinematic"], [data-layout="gallery"]) .nav-action-bar { grid-column: 3; grid-row: 1; justify-self: end; }
+  }
+  /* header โปร่งบนแบนเนอร์ → เป็นแถบทึบเมื่อเลื่อนผ่าน (html.sf-scrolled ตั้งโดย IntersectionObserver) */
+  html:is([data-layout="cinematic"], [data-layout="night"]) .sf-nav-inner {
+    background: transparent; border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none;
+    transition: background-color .3s, border-color .3s;
+  }
+  html.sf-scrolled:is([data-layout="cinematic"], [data-layout="night"]) .sf-nav-inner,
+  html:is([data-layout="cinematic"], [data-layout="night"]) .sf-nav-inner:has(#mnavTop.show) {
+    background: var(--header-bg); border-color: color-mix(in srgb, var(--header-text) 12%, transparent);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+
+  /* ===================== CINEMATIC ===================== */
+  html[data-layout="cinematic"] .sf-nav-brand span { font-family: var(--sfl-serif); font-weight: 500; }
+  html[data-layout="cinematic"] .hero { min-height: min(92svh, 880px); border-radius: 0; }
+  html[data-layout="cinematic"] .hero-content { padding: calc(var(--nav-h) + 48px) 0 clamp(56px, 8vw, 88px); }
+  html[data-layout="cinematic"] .hero-copy { max-width: 900px; }
+  html[data-layout="cinematic"] #bannerTitle {
+    font-family: var(--sfl-serif); font-weight: 500; font-size: clamp(2.4rem, 6vw, 5.4rem) !important;
+    line-height: 1.05; letter-spacing: -.02em; max-width: 14ch; text-wrap: balance;
+  }
+  html[data-layout="cinematic"] .cta-btn { border-radius: 0 !important; }
+  html[data-layout="cinematic"] #productsTitle { font-family: var(--sfl-serif); font-weight: 500; }
+  /* การ์ด: รูป 4:5 เต็มขอบ ไม่มีมุมโค้ง ข้อความกึ่งกลาง ปุ่มเหลี่ยม */
+  html[data-layout="cinematic"] .product-card { padding: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html[data-layout="cinematic"] .product-card:hover { transform: translateY(-3px); box-shadow: none; }
+  html[data-layout="cinematic"] .product-media { border-radius: 0; }
+  html[data-layout="cinematic"] .product-img { aspect-ratio: 4 / 5; }
+  html[data-layout="cinematic"] .product-card > div.p-3 { padding: 18px 16px 16px !important; text-align: center; }
+  html[data-layout="cinematic"] .product-card h3 { font-family: var(--sfl-serif); font-weight: 500; font-size: 1.02rem !important; }
+  html[data-layout="cinematic"] .product-card .price { font-weight: 500; font-size: 1rem; }
+  html[data-layout="cinematic"] .product-card-deadline { border-radius: 0; justify-content: center; }
+  html[data-layout="cinematic"] .details-btn { height: 44px; border-radius: 0 !important; font-size: .82rem; letter-spacing: .05em; }
+  /* เกี่ยวกับร้าน (โปรไฟล์ย้ายมาไว้ท้ายรายการสินค้า) */
+  #sfAbout { padding: 0 0 clamp(48px, 7vw, 96px); }
+  #sfAbout > .sf-container { border-top: 1px solid var(--sidebar-divider-color); padding-top: clamp(48px, 7vw, 80px); }
+  #sfAbout .profile-sidebar-inner {
+    display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); column-gap: clamp(28px, 5vw, 64px); row-gap: 16px; align-items: start;
+  }
+  #sfAbout #mnav.collapse { display: grid !important; } /* index บังคับ #mnav.collapse เป็น flex !important */
+  #sfAbout .profile-avatar-wrap { display: contents; }
+  #sfAbout #brandImg { grid-column: 1; grid-row: 1 / span 4; width: 100%; height: auto; max-height: none; aspect-ratio: 1; border-radius: 0; box-shadow: none; }
+  #sfAbout .profile-brand-name { grid-column: 2; margin: clamp(0px, 4vw, 48px) 0 0; font-family: var(--sfl-serif); font-weight: 500; font-size: clamp(1.8rem, 3.2vw, 2.6rem); }
+  #sfAbout .sidebar-desc { grid-column: 2; text-align: left; font-size: 1rem; line-height: 1.7; max-width: 46ch; }
+  #sfAbout .sidebar-socials { grid-column: 2; flex-direction: row; flex-wrap: wrap; gap: 10px; }
+  #sfAbout .social-pill { border-radius: 0; }
+  @media (max-width: 767.98px) {
+    #sfAbout .profile-sidebar-inner { grid-template-columns: minmax(0, 1fr); }
+    #sfAbout #brandImg { grid-row: auto; max-width: 240px; }
+    #sfAbout .profile-brand-name, #sfAbout .sidebar-desc, #sfAbout .sidebar-socials { grid-column: 1; }
+    #sfAbout .profile-brand-name { margin-top: 4px; }
+  }
+
+  /* ===================== GALLERY ===================== */
+  #sfAnnounce { position: relative; z-index: 1031; background: var(--promo-container-bg); color: var(--promo-container-text); font-size: .84rem; }
+  #sfAnnounce .sfl-announce-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; min-height: 40px; padding: 6px var(--gutter); text-align: center; }
+  #sfAnnounce button { min-height: 32px; padding: 4px 6px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  html[data-layout="gallery"] .profile-banner { width: min(var(--container), 100% - var(--gutter) * 2); margin: 24px auto 0; }
+  html[data-layout="gallery"] .hero { min-height: clamp(380px, 44vw, 600px); border-radius: 18px; }
+  html[data-layout="gallery"] .hero-content { padding: 48px clamp(24px, 4vw, 48px); }
+  html[data-layout="gallery"] .hero-content > .sf-container { width: 100%; }
+  html[data-layout="gallery"] #bannerTitle { font-size: clamp(2rem, 4.2vw, 3.6rem) !important; letter-spacing: -.025em; max-width: 16ch; text-wrap: balance; }
+  #sfAboutBar > .sf-container { padding: 18px 4px; border-bottom: 1px solid var(--sidebar-divider-color); }
+  #sfAboutBar .profile-sidebar-inner { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+  #sfAboutBar .profile-avatar-wrap { display: none; }
+  #sfAboutBar .sidebar-desc { flex: 1 1 260px; text-align: left; }
+  #sfAboutBar .sidebar-socials { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+  #sfAboutBar .social-pill { border-radius: 999px; }
+  /* การ์ด: ขาวมุมโค้ง รูปมีขอบใน ปุ่มแคปซูล */
+  html[data-layout="gallery"] .product-card { padding: 10px; border-radius: 18px; }
+  html[data-layout="gallery"] .product-media { border-radius: 12px; }
+  html[data-layout="gallery"] .product-card > div.p-3 { padding: 14px 6px 4px !important; }
+  html[data-layout="gallery"] .product-card h3 { font-size: .96rem !important; font-weight: 600; }
+  html[data-layout="gallery"] .details-btn { height: 42px; border-radius: 999px !important; }
+
+  /* ===================== NIGHT STREET ===================== */
+  html[data-layout="night"] .sf-nav-brand { opacity: 0; pointer-events: none; transition: opacity .3s; }
+  html.sf-scrolled[data-layout="night"] .sf-nav-brand { opacity: 1; pointer-events: auto; }
+  html[data-layout="night"] .hero { min-height: min(90svh, 880px); border-radius: 0; }
+  html[data-layout="night"] .hero-content { padding: calc(var(--nav-h) + 56px) 0 40px; }
+  html[data-layout="night"] #bannerTitle { font-size: clamp(2.4rem, 5.6vw, 4.8rem) !important; letter-spacing: -.025em; max-width: 15ch; text-wrap: balance; }
+  /* ใช้รูปพื้นหลังของร้าน (theme.bgImage) เป็นภาพแบนเนอร์ ถ้ามี */
+  #sfHeroProfile { margin-top: clamp(32px, 5vw, 56px); padding-top: 22px; border-top: 1px solid var(--sidebar-divider-color); }
+  #sfHeroProfile .profile-sidebar-inner { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+  #sfHeroProfile .profile-avatar-wrap { flex-direction: row; align-items: center; gap: 14px; margin: 0; padding: 0; border: 0; text-align: left; }
+  #sfHeroProfile #brandImg { width: 60px; height: 60px; border-radius: 50%; box-shadow: 0 0 0 2px color-mix(in srgb, var(--sidebar-name-color) 45%, transparent); }
+  #sfHeroProfile .profile-brand-name { margin: 0; font-size: 1.1rem; }
+  #sfHeroProfile .sidebar-desc { flex: 1 1 220px; text-align: left; }
+  #sfHeroProfile .sidebar-socials { flex-direction: row; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  #sfHeroProfile .social-pill { border-radius: 999px; }
+  /* การ์ด: รูปเต็มขอบบน ข้อความบนพื้นการ์ด ปุ่มโค้งเล็ก */
+  html[data-layout="night"] .product-card { padding: 0; border-radius: 14px; }
+  html[data-layout="night"] .product-media { border-radius: 13px 13px 0 0; }
+  html[data-layout="night"] .product-card > div.p-3 { padding: 14px 16px 16px !important; }
+  html[data-layout="night"] .details-btn { height: 40px; border-radius: 10px !important; font-size: .84rem; }
+
+  @media (max-width: 600px) {
+    html[data-layout="cinematic"] .product-card > div.p-3 { padding: 14px 10px 12px !important; }
+    html[data-layout="cinematic"] .product-card h3 { font-size: .92rem !important; }
+    html[data-layout="gallery"] .product-card { padding: 8px; }
+    html[data-layout="gallery"] .product-card > div.p-3 { padding: 10px 4px 4px !important; }
+    html[data-layout="night"] .product-card > div.p-3 { padding: 10px 10px 12px !important; }
+    html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) .details-btn { height: 38px; font-size: .78rem; }
+    html[data-layout="gallery"] .hero { border-radius: 14px; min-height: 420px; }
+    html[data-layout="gallery"] .hero-content { padding: 28px 22px; }
+  }
+
+  /* ===================== ตัดขอบล่างรูปแบนเนอร์ (theme.bannerCropBottom) =====================
+     รูปบางรูปมีข้อความ/กล่องบทพูดติดที่ขอบล่าง — ทำรูปสูงกว่ากรอบแล้วชิดบน (ปิดพารัลแลกซ์ขณะเปิดตัวเลือกนี้) */
+  html[data-banner-crop="1"] .hero .hero-bg img { top: 0 !important; height: 125% !important; object-position: 50% 0; transform: none !important; }
+
+  /* ===================== ภาพย่อในตัวเลือกสไตล์ (edit-store) ===================== */
+  .sfl-thumb { position: relative; display: block; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 8px; background: #e9e9ee; }
+  .sfl-thumb i { position: absolute; display: block; }
+  .sfl-thumb--classic { background: #1b1a22; }
+  .sfl-thumb--classic .h { inset: 0 0 auto; height: 34%; background: linear-gradient(135deg, #4a3b5c, #2b2f45); }
+  .sfl-thumb--classic .s { left: 6%; top: 24%; width: 24%; height: 58%; border-radius: 6px; background: #2c2a34; }
+  .sfl-thumb--classic .g { left: 36%; top: 44%; width: 58%; height: 46%; background: repeating-linear-gradient(90deg, #6d6a78 0 22%, transparent 22% 26%); }
+  .sfl-thumb--cinematic { background: #0d0c0f; }
+  .sfl-thumb--cinematic .h { inset: 0 0 auto; height: 62%; background: linear-gradient(to top, #0d0c0f, #4b4152); }
+  .sfl-thumb--cinematic .t { left: 8%; top: 30%; width: 42%; height: 10%; background: #f1ede6; }
+  .sfl-thumb--cinematic .g { left: 8%; right: 8%; top: 70%; height: 24%; background: repeating-linear-gradient(90deg, #2a272d 0 23%, transparent 23% 25.6%); }
+  .sfl-thumb--gallery { background: #fafaf8; }
+  .sfl-thumb--gallery .a { inset: 0 0 auto; height: 8%; background: #121212; }
+  .sfl-thumb--gallery .h { left: 6%; right: 6%; top: 14%; height: 42%; border-radius: 6px; background: linear-gradient(135deg, #3a3a44, #6b6a75); }
+  .sfl-thumb--gallery .g { left: 6%; right: 6%; top: 64%; height: 30%; background: repeating-linear-gradient(90deg, #e6e5e1 0 23%, transparent 23% 25.6%); }
+  .sfl-thumb--night { background: #0c0b10; }
+  .sfl-thumb--night .h { inset: 0 0 auto; height: 60%; background: linear-gradient(to top, #0c0b10, #6b4a52 70%, #2a2236); }
+  .sfl-thumb--night .t { left: 8%; top: 26%; width: 36%; height: 9%; background: #f2f0f5; }
+  .sfl-thumb--night .c { left: 8%; top: 40%; width: 16%; height: 7%; border-radius: 3px; background: #ffd58a; }
+  .sfl-thumb--night .g { left: 8%; right: 8%; top: 68%; height: 26%; background: repeating-linear-gradient(90deg, #16141c 0 23%, transparent 23% 25.6%); }
+  /* Non-current styles reset the storefront's current sticker before applying a shape. */
+  :is(html[data-tag-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-motion="on"] .product-card) .sticker-tag { --badge-base-transform:rotate(-6deg); --hr:0deg; --hs:1; --ht:0 0; animation:none; border:0; border-radius:0; box-shadow:none; clip-path:none; transform:var(--badge-base-transform); }
+  :is(html[data-tag-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-motion="on"] .product-card) .sticker-tag::after { content:none; }
+  .product-card .sticker-tag.is-gallery { font-weight:700;letter-spacing:normal; }
+  :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card) .promo-sticker { --badge-base-transform:rotate(12deg); --hr:0deg; --hs:1; --ht:0 0; animation:none; filter:none; border:0; border-radius:0; box-shadow:none; clip-path:none; background:none; color:var(--promo-badge-text); transform:var(--badge-base-transform); }
+  :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card) .promo-sticker svg { display:block; }
+  :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card) .promo-sticker .ps-paper { fill:var(--sticker-paper); stroke:var(--sticker-paper); stroke-width:10; stroke-linejoin:round; }
+  :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card) .promo-sticker .ps-burst { fill:var(--promo-badge-bg); stroke:var(--promo-badge-text); stroke-width:2.2; stroke-linejoin:round; }
+  :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card) .promo-sticker .ps-ink { fill:none;stroke:var(--promo-badge-text);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round; }
+  :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card) .promo-sticker .ps-text { z-index:1; }
+  .product-card .promo-sticker.is-gallery .ps-text small { font-weight:600; }
+  .product-card .promo-sticker.is-gallery .ps-text b { font-size:1.12rem;font-weight:700; }
+  :is(html:is([data-sale-style="diecut"],[data-sale-style="offset"],[data-sale-style="slant"],[data-sale-style="ribbon"],[data-sale-style="burst"],[data-sale-style="ticket"],[data-sale-style="tab"],[data-sale-style="capsule"],[data-sale-style="frame"],[data-sale-style="quiet"]) .product-card:not(.badge-mini),.badge-style-scope:is([data-sale-style="diecut"],[data-sale-style="offset"],[data-sale-style="slant"],[data-sale-style="ribbon"],[data-sale-style="burst"],[data-sale-style="ticket"],[data-sale-style="tab"],[data-sale-style="capsule"],[data-sale-style="frame"],[data-sale-style="quiet"]) .product-card) .promo-sticker { background:var(--promo-badge-bg);box-shadow:3px 4px 0 var(--sticker-shadow); }
+  :is(html:is([data-sale-style="diecut"],[data-sale-style="offset"],[data-sale-style="slant"],[data-sale-style="ribbon"],[data-sale-style="burst"],[data-sale-style="ticket"],[data-sale-style="tab"],[data-sale-style="capsule"],[data-sale-style="frame"],[data-sale-style="quiet"]) .product-card:not(.badge-mini),.badge-style-scope:is([data-sale-style="diecut"],[data-sale-style="offset"],[data-sale-style="slant"],[data-sale-style="ribbon"],[data-sale-style="burst"],[data-sale-style="ticket"],[data-sale-style="tab"],[data-sale-style="capsule"],[data-sale-style="frame"],[data-sale-style="quiet"]) .product-card) .promo-sticker svg { display:none; }
+
+  :is(html[data-tag-style="diecut"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="diecut"] .product-card) .sticker-tag { --badge-base-transform: rotate(-7deg); --hr: 8deg; --hs: 1.08; --ht: 0 -3px; border: 4px solid var(--sticker-paper); border-radius: 15px 11px 14px 10px;box-shadow:2px 3px 0 var(--sticker-shadow); }
+  :is(html[data-sale-style="diecut"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="diecut"] .product-card) .promo-sticker { --badge-base-transform: rotate(9deg); --hr: -8deg; --hs: 1.08; --ht: 0 -3px; border: 5px solid var(--sticker-paper); border-radius: 45% 55% 49% 51% / 52% 42% 58% 48%; }
+  :is(html[data-tag-style="offset"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="offset"] .product-card) .sticker-tag { --badge-base-transform: rotate(-3deg); --ht: 3px 3px; border: 2px solid var(--sticker-paper); border-radius: 7px; box-shadow: 5px 5px 0 var(--sticker-shadow); }
+  :is(html[data-sale-style="offset"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="offset"] .product-card) .promo-sticker { --badge-base-transform: rotate(-5deg); --ht: 3px 3px; border: 3px solid var(--sticker-paper); border-radius: 8px; box-shadow: 6px 6px 0 var(--sticker-shadow); }
+  :is(html[data-tag-style="slant"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="slant"] .product-card) .sticker-tag { --badge-base-transform: rotate(-11deg) skewX(-7deg); --hr: 11deg; padding-inline: 14px; border:2.5px solid var(--sticker-paper); border-radius: 3px;box-shadow:2px 3px 0 var(--sticker-shadow); }
+  :is(html[data-sale-style="slant"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="slant"] .product-card) .promo-sticker { --badge-base-transform: rotate(12deg) skewX(-8deg); --hr: -12deg; width: 83px; height: 61px; border: 3px solid var(--sticker-paper); border-radius: 4px; }
+  :is(html[data-tag-style="ribbon"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="ribbon"] .product-card) .sticker-tag { --badge-base-transform: rotate(-6deg); padding-inline: 16px; border: 0; border-radius: 0; clip-path: polygon(0 0,100% 0,calc(100% - 8px) 50%,100% 100%,0 100%,8px 50%); }
+  :is(html[data-sale-style="ribbon"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="ribbon"] .product-card) .promo-sticker { --badge-base-transform: rotate(12deg); width: 90px; height: 58px; border-radius: 0; clip-path: polygon(0 0,100% 0,calc(100% - 9px) 50%,100% 100%,0 100%,9px 50%); }
+  :is(html[data-tag-style="burst"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="burst"] .product-card) .sticker-tag { --badge-base-transform: rotate(-6deg); --hr: 18deg; --hs: 1.14; padding-inline: 15px; border: 0; border-radius: 0; clip-path: polygon(0 0,90% 0,100% 50%,90% 100%,0 100%,8% 50%); }
+  :is(html[data-sale-style="burst"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="burst"] .product-card) .promo-sticker { --badge-base-transform: rotate(12deg); --hr: 18deg; --hs: 1.14; border-radius: 0; clip-path: polygon(50% 0,60% 18%,76% 6%,78% 27%,98% 26%,86% 45%,100% 58%,80% 65%,86% 86%,65% 79%,50% 100%,39% 80%,17% 91%,21% 68%,0 61%,16% 47%,3% 29%,26% 28%,27% 7%,42% 20%); }
+  :is(html[data-tag-style="ticket"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="ticket"] .product-card) .sticker-tag { --badge-base-transform: rotate(-6deg); padding-inline: 13px; border: 0; border-radius: 0; clip-path: polygon(0 0,100% 0,100% 35%,94% 50%,100% 65%,100% 100%,0 100%,0 65%,6% 50%,0 35%); }
+  :is(html[data-sale-style="ticket"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="ticket"] .product-card) .promo-sticker { --badge-base-transform: rotate(12deg); width: 88px; height: 62px; border-radius: 0; clip-path: polygon(0 0,100% 0,100% 35%,92% 50%,100% 65%,100% 100%,0 100%,0 65%,8% 50%,0 35%); }
+  :is(html[data-tag-style="tab"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="tab"] .product-card) .sticker-tag { --badge-base-transform: rotate(0); --ht: -6px -3px; top: -4px; left: 0; border: 0; border-radius: 7px 7px 7px 0; box-shadow: 3px 3px 0 var(--sticker-shadow); }
+  :is(html[data-sale-style="tab"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="tab"] .product-card) .promo-sticker { --badge-base-transform: rotate(0); --ht: 6px -3px; top: 0; right: 0; width: 82px; height: 56px; border-radius: 0 11px 0 11px; box-shadow: -3px 3px 0 var(--sticker-shadow); }
+  :is(html[data-tag-style="capsule"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="capsule"] .product-card) .sticker-tag { --badge-base-transform: rotate(0); border: 2px solid var(--sticker-paper); border-radius: 999px; padding-inline: 14px; box-shadow: none; }
+  :is(html[data-sale-style="capsule"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="capsule"] .product-card) .promo-sticker { --badge-base-transform: rotate(0); width: 82px; height: 60px; border: 2px solid var(--sticker-paper); border-radius: 999px; box-shadow: none; }
+  :is(html[data-tag-style="frame"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="frame"] .product-card) .sticker-tag { --badge-base-transform: rotate(0); --hs: .96; --ht: 1px 2px; border: 2px solid var(--tag-bg); border-radius: 3px; background: var(--sticker-paper); color: var(--tag-bg); box-shadow: none; }
+  :is(html[data-sale-style="frame"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="frame"] .product-card) .promo-sticker { --badge-base-transform: rotate(0); --hs: .96; --ht: 1px 2px; border: 2px solid var(--promo-badge-bg); border-radius: 3px; background: var(--sticker-paper); color: var(--promo-badge-text); box-shadow: none; }
+  :is(html[data-tag-style="quiet"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="quiet"] .product-card) .sticker-tag { --badge-base-transform: rotate(0); --ht: 0 -2px; --hs: 1.02; border: 0; border-radius: 4px; padding: 5px 9px; box-shadow: none; }
+  :is(html[data-sale-style="quiet"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="quiet"] .product-card) .promo-sticker { --badge-base-transform: rotate(0); --ht: 0 -2px; --hs: 1.02; width: 78px; height: 51px; border-radius: 4px; box-shadow: none; }
+  /* The eight gallery pairs in design/sticker-styles.html; each half is independent. */
+  :is(html[data-tag-style="gallery-burst"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="gallery-burst"] .product-card) .sticker-tag { padding-inline:14px 16px; clip-path:polygon(0 0,100% 0,calc(100% - 7px) 50%,100% 100%,0 100%,7px 50%); --hr:8deg; }
+  :is(html[data-sale-style="gallery-burst"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="gallery-burst"] .product-card) .promo-sticker { width:78px;height:78px; --hr:-8deg;--hs:1.08; }
+  :is(html[data-tag-style="comic"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="comic"] .product-card) .sticker-tag { border-radius:12px;padding:7px 12px; }
+  :is(html[data-tag-style="comic"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="comic"] .product-card) .sticker-tag::after { content:'';left:14px;right:auto;top:100%;height:0;width:0;background:none;border:7px solid transparent;border-top-color:var(--tag-bg);border-bottom:0;transform:skewX(-20deg); }
+  :is(html[data-sale-style="comic"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="comic"] .product-card) .promo-sticker { width:82px;height:82px;--badge-base-transform:rotate(-8deg); }
+  :is(html[data-sale-style="comic"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="comic"] .product-card) .promo-sticker .ps-text b { font-size:1.2rem; }
+  :is(html[data-tag-style="heart"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="heart"] .product-card) .sticker-tag { top:-6px;left:-14px;--badge-base-transform:rotate(-10deg);padding:6px 16px;border-radius:2px;color:var(--tag-bg);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--tag-bg) 55%,var(--sticker-paper)) 0 6px,color-mix(in srgb,var(--tag-bg) 40%,var(--sticker-paper)) 6px 12px);clip-path:polygon(0 8%,4% 0,8% 10%,12% 0,88% 0,92% 10%,96% 0,100% 8%,100% 92%,96% 100%,92% 90%,88% 100%,12% 100%,8% 90%,4% 100%,0 92%);opacity:.95; }
+  :is(html[data-tag-style="heart"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="heart"] .product-card) .sticker-tag svg { fill:var(--tag-bg); }
+  :is(html[data-sale-style="heart"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="heart"] .product-card) .promo-sticker { width:80px;height:74px;--badge-base-transform:rotate(10deg); }
+  :is(html[data-sale-style="heart"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="heart"] .product-card) .promo-sticker .ps-text { margin-top:-6px; }
+  :is(html[data-tag-style="hang"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="hang"] .product-card) .sticker-tag { padding-right:18px;border-radius:4px 0 0 4px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%); }
+  :is(html[data-sale-style="hang"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="hang"] .product-card) .promo-sticker { top:-6px;right:-18px;width:86px;height:62px;--badge-base-transform:rotate(-14deg);transform-origin:20% 50%;--hr:10deg; }
+  :is(html[data-sale-style="hang"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="hang"] .product-card) .promo-sticker .ps-text { margin-left:14px;flex-direction:row;align-items:baseline;gap:3px; }
+  :is(html[data-sale-style="hang"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="hang"] .product-card) .promo-sticker .ps-text b { font-size:1.05rem; }
+  :is(html[data-tag-style="stamp"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="stamp"] .product-card) .sticker-tag { top:-4px;left:-4px;--badge-base-transform:rotate(-9deg);background:var(--sticker-paper);color:var(--tag-bg);border:2px solid currentColor;border-radius:4px;box-shadow:inset 0 0 0 2px var(--sticker-paper),inset 0 0 0 3.5px currentColor;padding:6px 10px;letter-spacing:.06em; }
+  :is(html[data-sale-style="stamp"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="stamp"] .product-card) .promo-sticker { width:66px;height:78px;--badge-base-transform:rotate(9deg); }
+  :is(html[data-sale-style="stamp"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="stamp"] .product-card) .promo-sticker .ps-text { margin-top:2px; }
+  :is(html[data-tag-style="rosette"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="rosette"] .product-card) .sticker-tag { border-radius:999px;padding:4px 10px 4px 4px;gap:6px; }
+  :is(html[data-tag-style="rosette"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="rosette"] .product-card) .sticker-tag svg { width:20px;height:20px;padding:4px;border-radius:50%;background:var(--sticker-paper);fill:var(--tag-bg); }
+  :is(html[data-sale-style="rosette"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="rosette"] .product-card) .promo-sticker { width:76px;height:90px;top:-18px;--badge-base-transform:rotate(8deg); }
+  :is(html[data-sale-style="rosette"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="rosette"] .product-card) .promo-sticker .ps-text { margin-top:-16px; }
+  :is(html[data-tag-style="blob"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="blob"] .product-card) .sticker-tag { border-radius:14px 18px 12px 20px / 16px 12px 18px 12px;padding:7px 12px 7px 10px; }
+  :is(html[data-sale-style="blob"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="blob"] .product-card) .promo-sticker { width:80px;height:74px;--badge-base-transform:rotate(-10deg); }
+  :is(html[data-tag-style="star"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="star"] .product-card) .sticker-tag { border-radius:4px;padding:6px 12px 6px 10px; }
+  :is(html[data-tag-style="star"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-style="star"] .product-card) .sticker-tag::before { content:'';position:absolute;right:0;top:0;border-style:solid;border-width:0 9px 9px 0;border-color:transparent var(--sticker-paper) color-mix(in srgb,var(--tag-bg) 70%,var(--sticker-shadow)) transparent; }
+  :is(html[data-sale-style="star"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="star"] .product-card) .promo-sticker { width:88px;height:88px;top:-24px;right:-20px; }
+  :is(html[data-sale-style="star"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="star"] .product-card) .promo-sticker .ps-text { margin-top:6px; }
+  :is(html[data-sale-style="star"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="star"] .product-card) .promo-sticker .ps-text small { font-size:.5rem; }
+  :is(html[data-sale-style="star"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-style="star"] .product-card) .promo-sticker .ps-text b { font-size:.98rem; }
+  @media (max-width:575.98px) {
+    html[data-tag-motion="on"] .product-card:not(.badge-mini) .sticker-tag { left:8px; }
+    html[data-sale-motion="on"] .product-card:not(.badge-mini) .promo-sticker { right:8px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :is(html[data-tag-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-motion="on"] .product-card) .sticker-tag, :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card) .promo-sticker { transition: transform .45s cubic-bezier(.34,1.56,.64,1), rotate .45s cubic-bezier(.34,1.56,.64,1), scale .45s cubic-bezier(.34,1.56,.64,1), translate .45s cubic-bezier(.34,1.56,.64,1); }
+    @media (hover: hover) and (pointer: fine) {
+      :is(html[data-tag-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-motion="on"] .product-card):hover .sticker-tag, :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card):hover .promo-sticker { transform: var(--badge-base-transform); rotate: var(--hr,0deg); scale: var(--hs,1); translate: var(--ht,0 0); }
+    }
+    :is(html[data-tag-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-tag-motion="on"] .product-card):focus-within .sticker-tag, :is(html[data-sale-motion="on"] .product-card:not(.badge-mini),.badge-style-scope[data-sale-motion="on"] .product-card):focus-within .promo-sticker { transform: var(--badge-base-transform); rotate: var(--hr,0deg); scale: var(--hs,1); translate: var(--ht,0 0); }
+  }
+</style>
+<script id="sf-layouts-js">
+  /* Storefront layouts — ฟังก์ชันใช้ร่วมกัน (ห้ามแตะ DOM ตอนโหลดไฟล์; เรียกใช้ทีหลังเท่านั้น) */
+  var SF_LAYOUT_STYLES = ['classic', 'cinematic', 'gallery', 'night'];
+
+  /* ค่าที่ไม่รู้จัก/ว่าง → classic (ร้านเดิมหน้าตาไม่เปลี่ยน) */
+  function normalizeLayoutStyle(v) {
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    if (s === 'night-street' || s === 'nightstreet' || s === 'night_street') s = 'night';
+    return SF_LAYOUT_STYLES.indexOf(s) >= 0 ? s : 'classic';
+  }
+
+  var SF_BADGE_STYLES = ['current', 'diecut', 'offset', 'slant', 'ribbon', 'burst', 'ticket', 'tab', 'capsule', 'frame', 'quiet', 'gallery-burst', 'comic', 'heart', 'hang', 'stamp', 'rosette', 'blob', 'star'];
+  var SF_GALLERY_BADGE_STYLES = ['gallery-burst', 'comic', 'heart', 'hang', 'stamp', 'rosette', 'blob', 'star'];
+  function normalizeTagStyle(v) {
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    return SF_BADGE_STYLES.indexOf(s) >= 0 ? s : 'current';
+  }
+  function normalizeSaleBadgeStyle(v) {
+    return normalizeTagStyle(v);
+  }
+
+  /* Sale silhouettes from the approved nine-pair gallery. Return empty for the original/current SVG. */
+  var sfSaleSvgUid = 0;
+  function renderGallerySaleSvg(style) {
+    var P = function (r,a) { return (50+r*Math.cos(a)).toFixed(2)+' '+(50+r*Math.sin(a)).toFixed(2); };
+    var scallop = function (n,R,r) { var d='M'+P(r,-Math.PI/2); for(var k=0;k<n;k++){var a=-Math.PI/2+2*Math.PI*k/n;d+=' Q'+P(R,a+Math.PI/n)+' '+P(r,a+2*Math.PI/n);}return d+'Z'; };
+    var star = function (n,R,r) { var d='';for(var k=0;k<n*2;k++){d+=(k?'L':'M')+P(k%2?r:R,-Math.PI/2+Math.PI*k/n);}return d+'Z'; };
+    var pair = function(d){return '<path class="ps-paper" d="'+d+'"/><path class="ps-burst" d="'+d+'"/>';};
+    var ring = function(r){return '<circle class="ps-ring" cx="50" cy="50" r="'+r+'"/>';};
+    var body='';
+    if(style==='gallery-burst') body=pair(star(16,50,39))+ring(30);
+    if(style==='comic') { var R=[50,44,52,46,49,43,53,45,50,44,51,47],r=[34,31,36,32,35,30,34,33,31,35,32,34],d='';for(var i=0;i<R.length;i++){var a=-Math.PI/2+2*Math.PI*i/R.length;d+=(i?'L':'M')+P(R[i],a)+'L'+P(r[i],a+Math.PI/R.length);}body=pair(d+'Z')+'<path class="ps-ink" d="M20 22l6 5M78 20l-5 6M82 80l-6-5" opacity=".7"/>'; }
+    if(style==='heart') body=pair('M50 90C22 70 6 54 6 34 6 19 17 9 30 9c9 0 16 5 20 13 4-8 11-13 20-13 13 0 24 10 24 25 0 20-16 36-44 56Z')+'<path class="ps-shine" d="M22 22c4-6 12-7 16-3-6 1-10 4-12 9z"/>';
+    if(style==='hang') { var tag='M28 14H90a6 6 0 0 1 6 6v60a6 6 0 0 1-6 6H28L4 50Z';body='<path class="ps-ink" d="M14 50C2 40 4 18 18 6" style="stroke-width:1.6"/>'+pair(tag)+'<circle cx="20" cy="50" r="5" fill="var(--sticker-paper)" stroke="var(--promo-badge-text)" stroke-width="1.6"/><path class="ps-ring" d="M30 22H88V78H30"/>'; }
+    if(style==='stamp') { var id='sf-sale-mask-'+(++sfSaleSvgUid),dots='';for(var j=0;j<=8;j++){var v=6+j*11;dots+='<circle cx="'+v+'" cy="2" r="3.4"/><circle cx="'+v+'" cy="98" r="3.4"/><circle cx="2" cy="'+v+'" r="3.4"/><circle cx="98" cy="'+v+'" r="3.4"/>';}body='<defs><mask id="'+id+'"><rect width="100" height="100" fill="#fff"/><g fill="#000">'+dots+'</g></mask></defs><rect width="100" height="100" fill="var(--sticker-paper)" mask="url(#'+id+')"/><rect class="ps-burst" x="12" y="12" width="76" height="76" rx="2"/><rect class="ps-ring" x="17" y="17" width="66" height="66"/>'; }
+    if(style==='rosette') { var tail='M30 60L18 98 32 90 40 100 48 62ZM70 60L82 98 68 90 60 100 52 62Z',flower=scallop(20,47,41);body=pair(tail)+'<g transform="translate(0 -12)">'+pair(flower)+ring(31)+'</g>'; }
+    if(style==='blob') body=pair('M52 6c20-1 40 12 42 34 3 22-8 46-32 52-24 7-50-4-55-28C2 40 18 8 52 6Z')+'<ellipse class="ps-shine" cx="34" cy="24" rx="12" ry="5" transform="rotate(-25 34 24)"/><circle class="ps-shine" cx="76" cy="70" r="3"/>';
+    if(style==='star') body=pair(star(5,52,27));
+    return body ? '<svg viewBox="0 0 100 100" aria-hidden="true">'+body+'</svg>' : '';
+  }
+
+  function getLayoutMeta() {
+    return [
+      { id: 'classic', name: 'Classic', desc: 'แบนเนอร์ด้านบน โปรไฟล์ร้านเป็นการ์ดด้านซ้าย การ์ดสินค้าแบบโปร่ง' },
+      { id: 'cinematic', name: 'Cinematic', desc: 'แบนเนอร์เต็มจอ หัวข้อตัวอักษรมีเชิง สินค้า 4 คอลัมน์ และส่วน "เกี่ยวกับร้าน" ท้ายหน้า' },
+      { id: 'gallery', name: 'Gallery', desc: 'สว่าง เรียบ อ่านง่าย แถบประกาศของแถม แบนเนอร์ในกรอบมน' },
+      { id: 'night', name: 'Night Street', desc: 'ธีมมืด ใช้รูปพื้นหลังร้านเป็นแบนเนอร์ โปรไฟล์อยู่ล่างแบนเนอร์' }
+    ];
+  }
+
+  /* ชุดสีแนะนำของแต่ละสไตล์ (key ของ SHOP.theme) — classic ใช้ค่าเริ่มต้นของร้าน (defaultsTheme)
+     สีเป็น #rrggbb เพราะช่องเลือกสีรับแค่ hex; ความโปร่งใสอยู่ใน *Opacity */
+  var SF_LAYOUT_PRESET_KEYS = [
+    'bg', 'text', 'accent', 'headerBg', 'headerText', 'headerLinkHover', 'headerUnderline',
+    'navBtnBg', 'navBtnText', 'navBtnBorder', 'navBtnOpacity', 'navBtnBorderW', 'navBtnHoverBg', 'navBtnHoverText', 'navBtnHoverBorder', 'navBtnHoverOpacity', 'navBtnHoverBorderW',
+    'bannerTitle', 'bannerSub', 'bannerMask',
+    'ctaBg', 'ctaText', 'ctaBorder', 'ctaOpacity', 'ctaBorderW', 'ctaHoverBg', 'ctaHoverText', 'ctaHoverBorder', 'ctaHoverOpacity', 'ctaHoverBorderW',
+    'addBg', 'addText', 'addBorder', 'addOpacity', 'addBorderW', 'addHoverBg', 'addHoverText', 'addHoverBorder', 'addHoverOpacity', 'addHoverBorderW',
+    'sidebarBg', 'sidebarOpacity', 'sidebarNameColor', 'sidebarDescColor', 'sidebarDividerColor', 'sidebarHoverColor',
+    'sidebarPillBg', 'sidebarPillOpacity', 'sidebarPillColor', 'sidebarPillBorderColor', 'sidebarPillHoverText',
+    'productsTitle', 'sortBg', 'sortOpacity', 'sortText', 'sortHoverText', 'sortActiveBg', 'sortActiveText',
+    'cardBg', 'cardOpacity', 'cardBorder', 'cardBorderW', 'cardHoverBg', 'cardHoverOpacity', 'cardHoverBorder', 'cardHoverBorderW',
+    'cardTitle', 'cardDesc', 'price', 'oldPrice',
+    'footerBg', 'footerText', 'footerLink', 'footerBorder',
+    'promoCard.badgeBg', 'promoCard.badgeText', 'promoCard.saleColor', 'promoCard.cardCdText', 'promoCard.cardCdBg', 'promoCard.cardCdIcon',
+    'promoCard.containerBg', 'promoCard.containerText'
+  ];
+  function getLayoutPreset(style, defaultsTheme) {
+    style = normalizeLayoutStyle(style);
+    var P = {
+      cinematic: {
+        bg: '#0d0c0f', text: '#f1ede6', accent: '#e8d9b8',
+        headerBg: 'linear-gradient(to bottom, rgba(13,12,15,.85), rgba(13,12,15,.6))', headerText: '#f1ede6', headerLinkHover: '#ffffff', headerUnderline: '#e8d9b8',
+        navBtnBg: '#ffffff', navBtnText: '#f1ede6', navBtnBorder: '#5a5855', navBtnOpacity: 0, navBtnBorderW: 1, navBtnHoverBg: '#f1ede6', navBtnHoverText: '#0d0c0f', navBtnHoverBorder: '#f1ede6', navBtnHoverOpacity: 1, navBtnHoverBorderW: 1,
+        bannerTitle: '#f1ede6', bannerSub: '#d3cdc3', bannerMask: 'linear-gradient(to top, rgba(13,12,15,.85) 0%, rgba(13,12,15,.25) 55%, rgba(13,12,15,.55) 100%)',
+        ctaBg: '#f1ede6', ctaText: '#0d0c0f', ctaBorder: '#f1ede6', ctaOpacity: 1, ctaBorderW: 1, ctaHoverBg: '#e8d9b8', ctaHoverText: '#0d0c0f', ctaHoverBorder: '#e8d9b8', ctaHoverOpacity: 1, ctaHoverBorderW: 1,
+        addBg: '#0d0c0f', addText: '#f1ede6', addBorder: '#5a5855', addOpacity: 0, addBorderW: 1, addHoverBg: '#f1ede6', addHoverText: '#0d0c0f', addHoverBorder: '#f1ede6', addHoverOpacity: 1, addHoverBorderW: 1,
+        sidebarBg: '#0d0c0f', sidebarOpacity: 0, sidebarNameColor: '#f1ede6', sidebarDescColor: '#a9a39a', sidebarDividerColor: '#2a2827', sidebarHoverColor: '#24212a',
+        sidebarPillBg: '#17151a', sidebarPillOpacity: 1, sidebarPillColor: '#f1ede6', sidebarPillBorderColor: '#3a3836', sidebarPillHoverText: '#ffffff',
+        productsTitle: '#f1ede6', sortBg: '#17151a', sortOpacity: 0.8, sortText: '#f1ede6', sortHoverText: '#e8d9b8', sortActiveBg: '#e8d9b8', sortActiveText: '#0d0c0f',
+        cardBg: '#141217', cardOpacity: 1, cardBorder: '#141217', cardBorderW: 0, cardHoverBg: '#1a181d', cardHoverOpacity: 1, cardHoverBorder: '#2c2a2e', cardHoverBorderW: 0,
+        cardTitle: '#f1ede6', cardDesc: '#a9a39a', price: '#e3ded6', oldPrice: '#a9a39a',
+        footerBg: '#0d0c0f', footerText: '#a9a39a', footerLink: '#f1ede6', footerBorder: '#24222a',
+        promoCard: { badgeBg: '#e8d9b8', badgeText: '#0d0c0f', saleColor: '#e8d9b8', cardCdText: '#e8d9b8', cardCdBg: '#17151a', cardCdIcon: '#e8d9b8', containerBg: '#17151a', containerText: '#f1ede6' }
+      },
+      gallery: {
+        bg: '#fafaf8', text: '#121212', accent: '#121212',
+        headerBg: '#fafaf8', headerText: '#121212', headerLinkHover: '#000000', headerUnderline: '#121212',
+        navBtnBg: '#ffffff', navBtnText: '#121212', navBtnBorder: '#dcdbd6', navBtnOpacity: 1, navBtnBorderW: 1, navBtnHoverBg: '#121212', navBtnHoverText: '#ffffff', navBtnHoverBorder: '#121212', navBtnHoverOpacity: 1, navBtnHoverBorderW: 1,
+        bannerTitle: '#ffffff', bannerSub: '#ececec', bannerMask: 'linear-gradient(to top right, rgba(0,0,0,.66), rgba(0,0,0,.1) 60%)',
+        ctaBg: '#ffffff', ctaText: '#121212', ctaBorder: '#ffffff', ctaOpacity: 1, ctaBorderW: 1, ctaHoverBg: '#e9e8e4', ctaHoverText: '#121212', ctaHoverBorder: '#e9e8e4', ctaHoverOpacity: 1, ctaHoverBorderW: 1,
+        addBg: '#ffffff', addText: '#121212', addBorder: '#121212', addOpacity: 0, addBorderW: 1, addHoverBg: '#121212', addHoverText: '#ffffff', addHoverBorder: '#121212', addHoverOpacity: 1, addHoverBorderW: 1,
+        sidebarBg: '#fafaf8', sidebarOpacity: 0, sidebarNameColor: '#121212', sidebarDescColor: '#5c5c58', sidebarDividerColor: '#e6e5e1', sidebarHoverColor: '#e6e5e1',
+        sidebarPillBg: '#f0efeb', sidebarPillOpacity: 1, sidebarPillColor: '#121212', sidebarPillBorderColor: '#e6e5e1', sidebarPillHoverText: '#000000',
+        productsTitle: '#121212', sortBg: '#ffffff', sortOpacity: 1, sortText: '#121212', sortHoverText: '#000000', sortActiveBg: '#121212', sortActiveText: '#ffffff',
+        cardBg: '#ffffff', cardOpacity: 1, cardBorder: '#e6e5e1', cardBorderW: 1, cardHoverBg: '#ffffff', cardHoverOpacity: 1, cardHoverBorder: '#b9b7b0', cardHoverBorderW: 1,
+        cardTitle: '#121212', cardDesc: '#5c5c58', price: '#121212', oldPrice: '#6a6a65',
+        footerBg: '#fafaf8', footerText: '#5c5c58', footerLink: '#121212', footerBorder: '#e6e5e1',
+        promoCard: { badgeBg: '#b3261e', badgeText: '#ffffff', saleColor: '#b3261e', cardCdText: '#3b3b38', cardCdBg: '#f3f2ee', cardCdIcon: '#b3261e', containerBg: '#121212', containerText: '#fafaf8' }
+      },
+      night: {
+        bg: '#0c0b10', text: '#f2f0f5', accent: '#ffd58a',
+        headerBg: 'rgba(12,11,16,.9)', headerText: '#f2f0f5', headerLinkHover: '#ffffff', headerUnderline: '#ffd58a',
+        navBtnBg: '#ffffff', navBtnText: '#f2f0f5', navBtnBorder: '#4d4a55', navBtnOpacity: 0, navBtnBorderW: 1, navBtnHoverBg: '#f2f0f5', navBtnHoverText: '#0c0b10', navBtnHoverBorder: '#f2f0f5', navBtnHoverOpacity: 1, navBtnHoverBorderW: 1,
+        bannerTitle: '#f2f0f5', bannerSub: '#d7d3de', bannerMask: 'linear-gradient(to top, rgba(12,11,16,.9) 0%, rgba(12,11,16,.35) 50%, rgba(12,11,16,.7) 100%)',
+        ctaBg: '#ffd58a', ctaText: '#0c0b10', ctaBorder: '#ffd58a', ctaOpacity: 1, ctaBorderW: 1, ctaHoverBg: '#ffe2ad', ctaHoverText: '#0c0b10', ctaHoverBorder: '#ffe2ad', ctaHoverOpacity: 1, ctaHoverBorderW: 1,
+        addBg: '#16141c', addText: '#f2f0f5', addBorder: '#4d4a55', addOpacity: 0, addBorderW: 1, addHoverBg: '#ffd58a', addHoverText: '#0c0b10', addHoverBorder: '#ffd58a', addHoverOpacity: 1, addHoverBorderW: 1,
+        sidebarBg: '#0c0b10', sidebarOpacity: 0, sidebarNameColor: '#f2f0f5', sidebarDescColor: '#aaa5b4', sidebarDividerColor: '#3d3a45', sidebarHoverColor: '#1d1a24',
+        sidebarPillBg: '#16141c', sidebarPillOpacity: 0.8, sidebarPillColor: '#f2f0f5', sidebarPillBorderColor: '#3d3a45', sidebarPillHoverText: '#ffd58a',
+        productsTitle: '#f2f0f5', sortBg: '#16141c', sortOpacity: 0.8, sortText: '#f2f0f5', sortHoverText: '#ffd58a', sortActiveBg: '#ffd58a', sortActiveText: '#0c0b10',
+        cardBg: '#16141c', cardOpacity: 1, cardBorder: '#2a2731', cardBorderW: 1, cardHoverBg: '#1d1a24', cardHoverOpacity: 1, cardHoverBorder: '#4d4a55', cardHoverBorderW: 1,
+        cardTitle: '#f2f0f5', cardDesc: '#aaa5b4', price: '#f2f0f5', oldPrice: '#aaa5b4',
+        footerBg: '#0c0b10', footerText: '#aaa5b4', footerLink: '#f2f0f5', footerBorder: '#1d1a24',
+        promoCard: { badgeBg: '#ffd58a', badgeText: '#0c0b10', saleColor: '#ffd58a', cardCdText: '#ffd58a', cardCdBg: '#16141c', cardCdIcon: '#ffd58a', containerBg: '#16141c', containerText: '#f2f0f5' }
+      }
+    };
+    if (style !== 'classic') return JSON.parse(JSON.stringify(P[style]));
+    // classic = ค่าเริ่มต้นของร้าน (DEFAULT_CONFIG.theme) เฉพาะ key ในชุดเดียวกัน
+    var d = defaultsTheme || {}, out = {};
+    SF_LAYOUT_PRESET_KEYS.forEach(function (k) {
+      var parts = k.split('.');
+      if (parts.length === 2) {
+        if (d[parts[0]] && d[parts[0]][parts[1]] !== undefined) { out[parts[0]] = out[parts[0]] || {}; out[parts[0]][parts[1]] = d[parts[0]][parts[1]]; }
+      } else if (d[k] !== undefined) out[k] = d[k];
+    });
+    return out;
+  }
+
+  /* ?layout=x ใช้ทดสอบได้ (ไม่บันทึก); ในหน้าตัวอย่างของ edit-store ใช้ค่า config เสมอ */
+  function getEffectiveLayoutStyle(cfg) {
+    try {
+      var q = new URLSearchParams(location.search);
+      if (q.get('preview') !== '1' && q.get('layout')) return normalizeLayoutStyle(q.get('layout'));
+      // บน GAS หน้าอยู่ใน iframe ที่ไม่เห็น ?layout= — server ส่งค่าทดสอบมาทาง data-layout-override
+      var o = document.documentElement.getAttribute('data-layout-override');
+      if (o && normalizeLayoutStyle(o) === o) return o;
+    } catch (_) {}
+    return normalizeLayoutStyle(cfg && cfg.theme && cfg.theme.layoutStyle);
+  }
+
+  var _sfl = { cur: null, ph: null, io: null, serif: false, announceAsked: false };
+  /* สลับเลย์เอาต์: ตั้ง html[data-layout] + ย้ายกล่องโปรไฟล์ (ย้ายจริง ไม่ clone — id/listener เดิมยังใช้ได้)
+     theme (ไม่บังคับ) ใช้ตั้ง data-bgimg / data-banner-crop */
+  function applyLayoutStyle(style, theme) {
+    style = normalizeLayoutStyle(style);
+    var root = document.documentElement;
+    root.setAttribute('data-layout', style);
+    if (theme) {
+      root.setAttribute('data-bgimg', (theme.bgImage || theme.bgImageDriveFileId) ? '1' : '0');
+      root.setAttribute('data-banner-crop', theme.bannerCropBottom ? '1' : '0');
+    }
+    if (_sfl.cur === style) return;
+    _sfl.cur = style;
+    _sflPlaceProfile(style);
+    _sflObserve(style);
+    if (style === 'cinematic') _sflLoadSerif();
+    if (style === 'gallery') _sflAnnounce();
+  }
+
+  function _sflSlot(style) {
+    var id = style === 'cinematic' ? 'sfAbout' : style === 'gallery' ? 'sfAboutBar' : style === 'night' ? 'sfHeroProfile' : '';
+    if (!id) return null;
+    var el = document.getElementById(id);
+    if (!el) {
+      if (style === 'night') {
+        var host = document.querySelector('.hero-content > .sf-container');
+        if (!host) return null;
+        el = document.createElement('div');
+        el.id = id; el.className = 'sfl-slot';
+        host.appendChild(el);
+        return el;
+      }
+      var anchor = document.querySelector(style === 'cinematic' ? '.profile-container' : '.profile-banner');
+      if (!anchor) return null;
+      el = document.createElement('section');
+      el.id = id; el.className = 'sfl-slot';
+      el.setAttribute('aria-label', style === 'cinematic' ? 'เกี่ยวกับร้าน' : 'ข้อมูลร้าน');
+      el.innerHTML = '<div class="sf-container"></div>';
+      anchor.parentNode.insertBefore(el, anchor.nextSibling);
+    }
+    return el.querySelector('.sf-container') || el;
+  }
+
+  function _sflPlaceProfile(style) {
+    var aside = document.querySelector('aside.profile-sidebar');
+    if (!aside) return;
+    if (!_sfl.ph) { _sfl.ph = document.createComment('sf-home:sidebar'); aside.parentNode.insertBefore(_sfl.ph, aside); }
+    if (style === 'classic') {
+      if (_sfl.ph.nextSibling !== aside) _sfl.ph.parentNode.insertBefore(aside, _sfl.ph.nextSibling);
+      return;
+    }
+    var slot = _sflSlot(style);
+    if (slot && aside.parentNode !== slot) slot.appendChild(aside);
+  }
+
+  /* header โปร่ง → ทึบ เมื่อเลื่อนผ่านแบนเนอร์ (cinematic) / แถบโปรไฟล์ (night) */
+  function _sflObserve(style) {
+    var root = document.documentElement;
+    if (_sfl.io) { _sfl.io.disconnect(); _sfl.io = null; }
+    root.classList.remove('sf-scrolled');
+    if ((style !== 'cinematic' && style !== 'night') || typeof IntersectionObserver === 'undefined') return;
+    var target = style === 'night' ? document.getElementById('sfHeroProfile') : document.querySelector('.hero');
+    if (!target) return;
+    _sfl.io = new IntersectionObserver(function (entries) {
+      var e = entries[0];
+      root.classList.toggle('sf-scrolled', !e.isIntersecting && e.boundingClientRect.top < 0);
+    }, { rootMargin: '-72px 0px 0px 0px' });
+    _sfl.io.observe(target);
+  }
+
+  function _sflLoadSerif() {
+    if (_sfl.serif) return;
+    _sfl.serif = true;
+    var l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@500;600&display=swap';
+    document.head.appendChild(l);
+  }
+
+  /* Gallery: แถบประกาศแคมเปญของแถม (ใช้ cache เดียวกับหน้าต่างของแถม; โหลดหลังหน้าแสดงผล) */
+  function _sflAnnounce() {
+    var nav = document.querySelector('nav.sf-nav');
+    if (!nav) return;
+    var bar = document.getElementById('sfAnnounce');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'sfAnnounce';
+      bar.setAttribute('role', 'region');
+      bar.setAttribute('aria-label', 'ประกาศจากร้าน');
+      bar.innerHTML = '<div class="sfl-announce-in"><i class="bi bi-gift" aria-hidden="true"></i><span class="sfl-announce-text"></span>' +
+        '<button type="button" onclick="openGiftCampaigns()">ดูของแถมทั้งหมด</button></div>';
+      nav.parentNode.insertBefore(bar, nav);
+    }
+    function fill() {
+      var list = (typeof _giftCampaignsCache !== 'undefined' && Array.isArray(_giftCampaignsCache)) ? _giftCampaignsCache : null;
+      if (!list) return false;
+      var c = list.filter(function (x) { return x && x.status !== 'scheduled'; })[0];
+      bar.classList.toggle('has-data', !!c);
+      if (c) bar.querySelector('.sfl-announce-text').textContent = c.name + (c.condition_summary ? ' · ' + c.condition_summary : '');
+      return true;
+    }
+    if (fill() || _sfl.announceAsked) return;
+    _sfl.announceAsked = true;
+    var load = function () {
+      if (typeof _reloadGiftCampaigns !== 'function') return;
+      var p = _reloadGiftCampaigns();
+      if (p && typeof p.then === 'function') p.then(fill); else fill();
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(load, { timeout: 2500 }); else setTimeout(load, 600);
+  }
+</script>

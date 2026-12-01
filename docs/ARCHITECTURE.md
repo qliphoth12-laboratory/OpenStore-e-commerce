@@ -48,6 +48,7 @@ Apps Script RPC functions
 | `System/Frontend/index.html` | หน้าร้านลูกค้า เช่น แสดงสินค้า ตะกร้า checkout และ gift preview |
 | `System/Frontend/edit-store.html` | ตัวแก้ไขหน้าร้าน/theme แบบ live editor |
 | `System/Frontend/admin-shared.html` | UI และ helper กลางของหลังบ้าน เช่น sidebar, topbar, toast, auth guard, `callRpc` |
+| `System/Frontend/storefront-layouts.html` | สไตล์หน้าแรกของร้าน (classic / cinematic / gallery / night) — CSS การจัดวาง + `normalizeLayoutStyle` / `getLayoutPreset` / `applyLayoutStyle`; include ทั้งใน `index.html` และ `edit-store.html` |
 | `System/Frontend/login.html` | หน้าเข้าสู่ระบบผู้ดูแล และ flow OTP 2FA |
 | `System/Frontend/product.html` | จัดการสินค้า stock รูปภาพ variant และสถานะขาย |
 | `System/Frontend/order.html` | จัดการคำสั่งซื้อ ดูรายละเอียด เปลี่ยนสถานะ อัปเดตข้อมูลจัดส่ง |
@@ -114,6 +115,26 @@ Frontend เป็น HTML files ที่มี JavaScript อยู่ใน�
 
 ฝั่ง client ต้องตรวจ `ok` ก่อนใช้ข้อมูลเสมอ เพราะ Apps Script RPC จะคืนค่า business error ผ่าน object
 ไม่ใช่ throw exception ทุกกรณี
+
+### Store Layout Styles (`storefront-layouts.html`)
+
+เจ้าของร้านเลือกสไตล์หน้าแรกในแท็บ **สไตล์ร้าน** ของ edit-store → บันทึกเป็น `theme.layoutStyle`
+(`classic` | `cinematic` | `gallery` | `night`; ค่าอื่น/ว่าง = `classic`)
+
+- **DOM เดียวทุกสไตล์**: เลือกด้วย `html[data-layout=…]`; id/class ที่ JS และ E2E ใช้ไม่เปลี่ยน
+  - `doGet` ใส่ `data-layout` / `data-bgimg` / `data-banner-crop` บน `<html>` ตั้งแต่ฝั่ง server (`normalizeLayoutStyle_`)
+  - สคริปต์สั้นหลัง `.profile-container` ย้ายโปรไฟล์ก่อนหน้าแรกแสดงผล → ไม่กระตุก
+  - `applyTheme()` เรียก `applyLayoutStyle()` ทุกครั้ง → live preview ใน edit-store สลับสไตล์ได้ทันที
+- **โปรไฟล์ร้าน** (`aside.profile-sidebar`) ถูก "ย้าย" (ไม่ clone) ไปช่องของสไตล์: cinematic → `#sfAbout` ท้ายรายการสินค้า,
+  gallery → `#sfAboutBar` ใต้แบนเนอร์, night → `#sfHeroProfile` ล่างแบนเนอร์; classic ย้ายกลับที่ comment placeholder
+- **สี**: ไฟล์นี้กำหนดแค่การจัดวาง สีทั้งหมดยังมาจาก theme ของร้าน; ปุ่ม "ใช้ชุดสีแนะนำ" เขียน `getLayoutPreset(style)` ลงช่องในฟอร์ม (บันทึกเมื่อกดนำไปใช้)
+- **Gallery** แสดงแถบประกาศแคมเปญของแถมแรก (`_giftCampaignsCache`, โหลดหลังหน้าแสดงผล)
+- `theme.bannerCropBottom` ตัดขอบล่างรูปแบนเนอร์ (รูปสูง 125% ชิดบน) ใช้ได้ทุกสไตล์
+- ทดสอบ: `?layout=x` (ไม่บันทึก), `QA/unit/layout-style.test.js`, `QA/E2E/tests/layout-style.spec.js`, `npm run e2e:layouts`
+- บน GAS หน้าอยู่ใน iframe ที่ไม่เห็น query — `doGet` อ่าน `?layout=` แล้วส่งผ่าน `data-layout-override` (ไม่ใช้กับ `preview=1`)
+- GAS ประมวลแท็ก `<?= ?>`/`<?!= ?>` แม้อยู่ในคอมเมนต์ — แท็กที่ไม่ใช่ expression ทำให้ทั้งหน้า 404; `storefront-layouts.html` ห้ามมีแท็กเลย (unit test ตรวจ)
+- `doGet` ต้อง `addMetaTag('viewport', …)` เพราะ GAS ไม่ใช้ meta viewport ในไฟล์ HTML
+- local preview: โหมดตัวอย่างของ index โหลด `storefront-layouts.html` ข้างเคียงเอง เพราะไฟล์ดิบไม่ประมวล `include()`
 
 ### Admin Shared Component
 
