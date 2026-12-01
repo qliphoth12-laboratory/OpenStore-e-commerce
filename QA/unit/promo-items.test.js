@@ -60,7 +60,8 @@ const BACKEND_FUNCTIONS = [
   'getPromotionRpc',
   '_itemRefsNearMiss_',
   '_promoTargetDescriptor_',
-  '_promoConditionDescriptor_'
+  '_promoConditionDescriptor_',
+  '_conditionTypeForPatch_'
 ];
 
 const products = [
@@ -854,6 +855,20 @@ r.test('min_subtotal and unknown conditions preserve their public contract', () 
   }, {})), { condition_type: 'min_subtotal', min_subtotal: 350 });
   assert.deepStrictEqual(plain(be._promoConditionDescriptor_({ condition_type: 'other', condition_json: {} }, {})),
     { condition_type: 'other' });
+});
+
+r.section('partial update condition type (_conditionTypeForPatch_)');
+r.test('infers the type from a patch that sends condition_json only', () => {
+  assert.strictEqual(be._conditionTypeForPatch_({ condition_json: { required_products: [{ product_id: 'P1', min_qty: 1 }] } }), 'required_products');
+  assert.strictEqual(be._conditionTypeForPatch_({ condition_json: { required_variants: [] } }), 'required_variants');
+  assert.strictEqual(be._conditionTypeForPatch_({ condition_json: JSON.stringify({ required_items: [] }) }), 'required_items');
+  assert.strictEqual(be._conditionTypeForPatch_({ condition_json: { min_subtotal: 500 } }), 'min_subtotal');
+});
+r.test('leaves the stored type alone when the patch sets a type or no condition', () => {
+  assert.strictEqual(be._conditionTypeForPatch_({ condition_type: 'required_items', condition_json: { required_products: [] } }), undefined);
+  assert.strictEqual(be._conditionTypeForPatch_({ gift_qty: 2 }), undefined);
+  assert.strictEqual(be._conditionTypeForPatch_({ condition_json: 'not json' }), undefined);
+  assert.strictEqual(be._conditionTypeForPatch_(null), undefined);
 });
 
 r.done();

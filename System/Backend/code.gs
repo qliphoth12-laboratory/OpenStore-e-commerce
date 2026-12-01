@@ -4679,6 +4679,22 @@ function _legacyConditionToItems_(conditionType, conditionJson) {
   };
 }
 
+// Partial updates merge the patch over the stored row. A patch that sends only
+// condition_json (no condition_type) must not inherit a stored type of another
+// shape — e.g. a legacy client sending { required_products:[…] } onto a row now
+// saved as 'required_items'. Infer the type from the patch's own keys instead.
+function _conditionTypeForPatch_(patch) {
+  if (!patch || patch.condition_type !== undefined || patch.condition_json === undefined) return undefined;
+  var cj = patch.condition_json;
+  if (typeof cj === 'string') { try { cj = JSON.parse(cj); } catch (_) { return undefined; } }
+  if (!cj || typeof cj !== 'object') return undefined;
+  if (Array.isArray(cj.required_items)) return 'required_items';
+  if (Array.isArray(cj.required_products)) return 'required_products';
+  if (Array.isArray(cj.required_variants)) return 'required_variants';
+  if (cj.min_subtotal !== undefined) return 'min_subtotal';
+  return undefined;
+}
+
 // Match a cart line to a product-wide or exact-variant item reference.
 function _itemRefMatches_(ref, productId, variantKey) {
   if (!ref) return false;
@@ -5528,6 +5544,8 @@ function updatePromotionRpc(token, promotionId, payload) {
     var existing = rowToPromotion_(row);
 
     var merged = Object.assign({}, existing, payload || {});
+    var patchCondType = _conditionTypeForPatch_(payload);
+    if (patchCondType) merged.condition_type = patchCondType;
     var v = validatePromotionPayload_(merged, true);
     if (!v.ok) return v;
     var p = v.value;
@@ -9353,6 +9371,8 @@ function updateGiftRuleRpc(token, ruleId, payload) {
     var rowNo = idx + 2;
     var existing = rowToGiftRule_(sh.getRange(rowNo,1,1,18).getValues()[0]);
     var merged = Object.assign({}, existing, payload||{});
+    var patchType = _conditionTypeForPatch_(payload);
+    if (patchType) merged.condition_type = patchType;
     var v = _validateGiftRulePayload_(merged, true);
     if (!v.ok) return v;
     var p = v.value;

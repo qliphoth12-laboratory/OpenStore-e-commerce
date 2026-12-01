@@ -11928,7 +11928,8 @@ function qaRunGiftPreviewNearMissRequiredVariantDetailsFlow_(ctx) {
     qaAssertOk_(preview);
     qaAssert_(!qaHasEligibleRule_(preview, rule.rule_id), 'Required variant rule should not be eligible for wrong variant/qty', preview);
     var near = (preview.near || []).filter(function(n){ return String(n.rule_id) === String(rule.rule_id); })[0];
-    qaAssert_(near && near.near && near.near.type === 'required_variants', 'Preview should include required_variants near-miss details', preview);
+    // Previews always report the unified shape (legacy required_variants rules included).
+    qaAssert_(near && near.near && near.near.type === 'required_items', 'Preview should include required_items near-miss details', preview);
     var missing = (near.near.missing || [])[0] || {};
     qaAssert_(String(missing.product_id) === String(product.id)
       && String(missing.variant_key) === 'Color=Black|Size=XL'
