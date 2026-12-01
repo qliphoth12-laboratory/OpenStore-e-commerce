@@ -1547,6 +1547,12 @@ function qaIntegrationSpecs_() {
     qaWriteSpec_('promotions.two-group-variant-canonical-order', 'Promotions: two-group variant canonical order', 'promotions', 'critical', 'Create a two-group variant promotion keyed Color=Black|Size=XL and submit selected_variants in reverse object order.', 'Promotion should apply, the order line should snapshot the canonical variant_key, and final price/discount should be correct.', 'qaRunPromotionTwoGroupVariantCanonicalOrderFlow_'),
     qaWriteSpec_('promotions.conditional-min-subtotal', 'Promotions (conditional): min_subtotal below/exact/over', 'promotions', 'critical', 'Create a conditional min_subtotal promo (all-target) and preview+order carts below, exactly at, and over the threshold.', 'Discount applies only at/over the threshold; preview and order prices match.', 'qaRunConditionalMinSubtotalFlow_'),
     qaWriteSpec_('promotions.conditional-required-products-all', 'Promotions (conditional): required_products ALL (buy A discount B)', 'promotions', 'critical', 'Condition product A (min_qty 2) unlocks a discount on target product B; test incomplete qty and duplicate cart lines.', 'B is discounted only when A qty>=2 (summed across duplicate lines); A is never discounted; preview==order.', 'qaRunConditionalRequiredProductsAllFlow_'),
+    qaWriteSpec_('promotions.items-target-mixed', 'โปรโมชั่น: เป้าหมายรวมสินค้าทั้งตัวและตัวเลือกเฉพาะ', 'promotions', 'critical', 'สร้างโปร items ที่เลือกสินค้า A ทั้งตัวและตัวเลือกหนึ่งของ B', 'A และตัวเลือกที่เลือกของ B ลดราคา ส่วนอีกตัวเลือกไม่ลด', 'qaRunPromotionItemsTargetMixedFlow_'),
+    qaWriteSpec_('promotions.items-target-whole-and-variant-rejected', 'โปรโมชั่น: ห้ามเป้าหมายสินค้าและตัวเลือกซ้ำกัน', 'promotions', 'high', 'ส่งเป้าหมาย items ที่มีทั้งสินค้า A และตัวเลือกของ A', 'บันทึกไม่สำเร็จพร้อมข้อความไทย', 'qaRunPromotionItemsTargetWholeVariantRejectedFlow_'),
+    qaWriteSpec_('promotions.items-legacy-payload-saved-as-items', 'โปรโมชั่น: ข้อมูลเก่าบันทึกเป็นรายการ items', 'promotions', 'high', 'สร้างโปรด้วย target variant และเงื่อนไข required_products แบบเดิม', 'อ่านกลับเป็น items และ required_items พร้อมค่าเดิมครบ', 'qaRunPromotionItemsLegacySavedFlow_'),
+    qaWriteSpec_('promotions.required-items-mixed-all', 'โปรโมชั่น: เงื่อนไขสินค้ากับตัวเลือกแบบครบทุกข้อ', 'promotions', 'critical', 'เงื่อนไข required_items แบบ all ต้องมี A และตัวเลือก B ครบจำนวน', 'near ระบุจำนวนที่ขาด และราคาออร์เดอร์ตรงกับ preview', 'qaRunPromotionRequiredItemsMixedAllFlow_'),
+    qaWriteSpec_('promotions.required-items-mixed-any', 'โปรโมชั่น: เงื่อนไขสินค้ากับตัวเลือกแบบข้อใดข้อหนึ่ง', 'promotions', 'high', 'เงื่อนไข required_items แบบ any ใช้ A เพียงตัวเดียว', 'A ปลดล็อกส่วนลดสินค้าเป้าหมาย', 'qaRunPromotionRequiredItemsMixedAnyFlow_'),
+    qaWriteSpec_('promotions.stale-variant-warning', 'โปรโมชั่น: เตือนเมื่อตัวเลือกสินค้าเปลี่ยนชื่อ', 'promotions', 'high', 'เปลี่ยนชื่อตัวเลือกที่โปรอ้างอิงหลังสร้าง', 'อ่านโปรกลับมาแล้วพบ validation_warnings ภาษาไทย', 'qaRunPromotionStaleVariantWarningFlow_'),
     qaWriteSpec_('promotions.conditional-required-products-any', 'Promotions (conditional): required_products ANY', 'promotions', 'critical', 'ANY-mode condition qualifies when either configured product is present.', 'Percent discount on target applies when at least one condition product is in cart; preview==order.', 'qaRunConditionalRequiredProductsAnyFlow_'),
     qaWriteSpec_('promotions.conditional-missing-match-mode', 'Promotions (conditional): missing match_mode defaults to ALL', 'promotions', 'high', 'Create a required_products condition with no match_mode and read it back.', 'Stored match_mode normalizes to all; only both products together qualify.', 'qaRunConditionalMissingMatchModeFlow_'),
     qaWriteSpec_('promotions.conditional-required-variants', 'Promotions (conditional): required_variants correct vs wrong variant', 'promotions', 'critical', 'Condition requires a specific variant of A to discount target T.', 'Only the correct variant qualifies; wrong variant is excluded; preview==order.', 'qaRunConditionalRequiredVariantsFlow_'),
@@ -2023,6 +2029,9 @@ function qaIntegrationSpecs_() {
     },
     qaWriteSpec_('gifts.min-subtotal-after-promotion', 'Gifts: min subtotal uses after-promotion amount', 'gifts', 'critical', 'Create a min-subtotal gift rule with a product promotion.', 'Eligibility should use subtotal after promotion, not the original catalog price.', 'qaRunGiftMinSubtotalAfterPromotionFlow_'),
     qaWriteSpec_('gifts.required-products-across-duplicate-lines', 'Gifts: required products across duplicate lines', 'gifts', 'high', 'Submit duplicate product lines for the same product.', 'Gift rule quantity should aggregate duplicate product lines.', 'qaRunGiftRequiredProductsAcrossDuplicateLinesFlow_'),
+    qaWriteSpec_('gifts.required-items-mixed-per-threshold', 'ของแถม: เกณฑ์สินค้ากับตัวเลือกแบบครบทุกข้อและข้อใดข้อหนึ่ง', 'gifts', 'critical', 'สร้างกฎ required_items แบบ all และ any ต่อจำนวนที่ซื้อ', 'all คิดรอบต่ำสุดสองรอบ และ any รวมได้ห้ารอบ', 'qaRunGiftRequiredItemsMixedThresholdFlow_'),
+    qaWriteSpec_('gifts.required-items-duplicate-rejected', 'ของแถม: ปฏิเสธเงื่อนไขรายการซ้ำ', 'gifts', 'high', 'ส่ง required_items ที่มีสินค้าและตัวเลือกซ้ำกัน', 'บันทึกไม่สำเร็จพร้อมรหัส REQUIRED_ITEM_DUPLICATE', 'qaRunGiftRequiredItemsDuplicateRejectedFlow_'),
+    qaWriteSpec_('gifts.required-items-whole-and-variant-allowed', 'ของแถม: สินค้าทั้งตัวกับตัวเลือกอยู่ร่วมกันได้', 'gifts', 'high', 'สร้างเงื่อนไขที่อ้างสินค้า A ทั้งตัวและตัวเลือกของ A', 'บันทึกได้และต้องซื้อจำนวนตามทั้งสองข้อ', 'qaRunGiftRequiredItemsWholeVariantAllowedFlow_'),
     qaWriteSpec_('gifts.required-variants-canonical-key', 'Gifts: required variants canonical key', 'gifts', 'high', 'Use a two-group variant rule and send selected variants in a different object order.', 'Variant gift eligibility should match the canonical sorted variant key.', 'qaRunGiftRequiredVariantsCanonicalKeyFlow_'),
     qaWriteSpec_('gifts.multiple-rules-priority-order', 'Gifts: multiple rules priority order', 'gifts', 'high', 'Make one cart match two active gift rules.', 'Both gifts should attach, ordered by gift rule priority.', 'qaRunGiftMultipleRulesPriorityOrderFlow_'),
     qaWriteSpec_('gifts.same-gift-two-rules-stock-limited', 'Gifts: same gift two rules with limited stock', 'gifts', 'critical', 'Two active rules award the same gift item with stock=1.', 'Exactly one gift should attach and the other should be skipped with GIFT_OUT_OF_STOCK.', 'qaRunGiftSameGiftTwoRulesStockLimitedFlow_'),
@@ -13018,14 +13027,17 @@ function qaRunGiftSettingsConditionTransitionFlow_(ctx) {
       condition_json:{ match_mode:'any', required_products:[{ product_id:a.id, min_qty:1 }, { product_id:b.id, min_qty:1 }] }
     }]));
     var anyRule = read('required-products-any');
-    qaAssert_(anyRule.condition_json.match_mode === 'any' && qaHasEligibleRule_(preview([qaCartItem_(a.id, 1, {})]), rule.rule_id), 'ANY mode transition did not take effect', anyRule);
+    qaAssert_(anyRule.condition_type === 'required_items' && anyRule.condition_json.match_mode === 'any'
+      && JSON.stringify(anyRule.condition_json.required_items) === JSON.stringify([
+        { product_id:String(a.id), variant_key:'', min_qty:1 }, { product_id:String(b.id), variant_key:'', min_qty:1 }
+      ]) && qaHasEligibleRule_(preview([qaCartItem_(a.id, 1, {})]), rule.rule_id), 'ANY mode transition did not take effect', anyRule);
 
     qaAssertOk_(qaCall_('updateGiftRuleRpc', [fx.token, rule.rule_id, {
       condition_type:'min_subtotal', condition_json:{ min_subtotal:500 }
     }]));
     var subtotalRule = read('min-subtotal');
     qaAssert_(Number(subtotalRule.condition_json.min_subtotal) === 500
-      && subtotalRule.condition_json.required_products === undefined
+      && subtotalRule.condition_json.required_items === undefined
       && qaHasEligibleRule_(preview([qaCartItem_(a.id, 2, {})]), rule.rule_id),
       'min_subtotal transition retained stale product conditions or failed eligibility', subtotalRule);
 
@@ -13034,7 +13046,10 @@ function qaRunGiftSettingsConditionTransitionFlow_(ctx) {
       condition_json:{ match_mode:'all', required_variants:[{ product_id:v.id, variant_key:'Size=M', min_qty:2 }] }
     }]));
     var variantRule = read('required-variants');
-    qaAssert_(variantRule.condition_json.min_subtotal === undefined && variantRule.condition_json.required_products === undefined, 'Variant transition retained stale condition fields', variantRule);
+    qaAssert_(variantRule.condition_type === 'required_items' && variantRule.condition_json.match_mode === 'all'
+      && JSON.stringify(variantRule.condition_json.required_items) === JSON.stringify([{ product_id:String(v.id), variant_key:'Size=M', min_qty:2 }])
+      && variantRule.condition_json.min_subtotal === undefined,
+      'Variant transition retained stale condition fields', variantRule);
     qaAssert_(!qaHasEligibleRule_(preview([qaCartItem_(v.id, 2, { Size:'L' })]), rule.rule_id), 'Wrong variant must not qualify after transition', variantRule);
     qaAssert_(qaHasEligibleRule_(preview([qaCartItem_(v.id, 2, { Size:'M' })]), rule.rule_id), 'Correct variant must qualify after transition', variantRule);
     output = { rule_id:rule.rule_id, snapshots:snapshots };
@@ -13573,7 +13588,7 @@ function qaRunOrderRulesConditionalPromoSnapshotImmutableFlow_(ctx) {
       && String(after.promotion.promotion_id) === String(promo.promotion_id)
       && Number(after.promotion.discount_value) === 300
       && after.promotion.application_mode === 'conditional'
-      && after.promotion.condition_type === 'required_products',
+      && after.promotion.condition_type === 'required_items',
       'Persisted order promotion snapshot changed after admin edit', { before:before, after:after });
     output = { order_id:orderId, promotion_snapshot:after.promotion, unit_final_price:after.unit_final_price };
   } catch (err) { caught = err; }
@@ -14036,18 +14051,18 @@ function qaRunOrderRulesMegaOverlapSingleOrderWorkflow_(ctx) {
       total:7835,
       lines:[
         { label:'A', product_id:productA.id, variant_key:'', qty:3, base:1000, discount:20, final:980, promotion_id:conditionalSubtotalAll.promotion_id, application_mode:'conditional', condition_type:'min_subtotal' },
-        { label:'B', product_id:productB.id, variant_key:'', qty:4, base:600, discount:180, final:420, promotion_id:conditionalProductAny.promotion_id, application_mode:'conditional', condition_type:'required_products' },
-        { label:'Variant M', product_id:variantProduct.id, variant_key:variantMKey, qty:2, base:800, discount:320, final:480, promotion_id:conditionalVariantAny.promotion_id, application_mode:'conditional', condition_type:'required_variants' },
+        { label:'B', product_id:productB.id, variant_key:'', qty:4, base:600, discount:180, final:420, promotion_id:conditionalProductAny.promotion_id, application_mode:'conditional', condition_type:'required_items' },
+        { label:'Variant M', product_id:variantProduct.id, variant_key:variantMKey, qty:2, base:800, discount:320, final:480, promotion_id:conditionalVariantAny.promotion_id, application_mode:'conditional', condition_type:'required_items' },
         { label:'Variant S', product_id:variantProduct.id, variant_key:variantSKey, qty:3, base:400, discount:20, final:380, promotion_id:conditionalSubtotalAll.promotion_id, application_mode:'conditional', condition_type:'min_subtotal' },
         { label:'D', product_id:productD.id, variant_key:'', qty:5, base:250, discount:20, final:230, promotion_id:conditionalSubtotalAll.promotion_id, application_mode:'conditional', condition_type:'min_subtotal' },
         { label:'E', product_id:productE.id, variant_key:'', qty:2, base:300, discount:30, final:270, promotion_id:directBE.promotion_id, application_mode:'direct', condition_type:'' }
       ],
       gifts:[
         { label:'subtotal', gift_id:giftSubtotal.gift_id, rule_id:ruleSubtotal.rule_id, qty:3, stock:47, condition_type:'min_subtotal', match_mode:'all' },
-        { label:'product_all', gift_id:giftProductAll.gift_id, rule_id:ruleProductAll.rule_id, qty:2, stock:48, condition_type:'required_products', match_mode:'all' },
-        { label:'product_any', gift_id:giftProductAny.gift_id, rule_id:ruleProductAny.rule_id, qty:4, stock:46, condition_type:'required_products', match_mode:'any' },
-        { label:'variant_all', gift_id:giftVariantAll.gift_id, rule_id:ruleVariantAll.rule_id, qty:3, stock:47, condition_type:'required_variants', match_mode:'all' },
-        { label:'variant_any', gift_id:giftVariantAny.gift_id, rule_id:ruleVariantAny.rule_id, qty:5, stock:45, condition_type:'required_variants', match_mode:'any' }
+        { label:'product_all', gift_id:giftProductAll.gift_id, rule_id:ruleProductAll.rule_id, qty:2, stock:48, condition_type:'required_items', match_mode:'all' },
+        { label:'product_any', gift_id:giftProductAny.gift_id, rule_id:ruleProductAny.rule_id, qty:4, stock:46, condition_type:'required_items', match_mode:'any' },
+        { label:'variant_all', gift_id:giftVariantAll.gift_id, rule_id:ruleVariantAll.rule_id, qty:3, stock:47, condition_type:'required_items', match_mode:'all' },
+        { label:'variant_any', gift_id:giftVariantAny.gift_id, rule_id:ruleVariantAny.rule_id, qty:5, stock:45, condition_type:'required_items', match_mode:'any' }
       ]
     };
 
@@ -15083,4 +15098,312 @@ function qaRunProductVariantLegacyCompatFlow_(ctx) {
   if (caught) { caught.details = Object.assign({}, caught.details || {}, { cleanup:cleanup }); throw caught; }
   output.cleanup = cleanup;
   return output;
+}
+
+/* ===================== Unified item promotion and gift flows ===================== */
+function qaPopulateUnifiedItemsFixture_(fx, label) {
+  fx.a = qaCreateOrderQaProduct_(fx.token, fx.shipping, fx.stamp, label + 'A', 30, { price:500 });
+  fx.product_ids.push(fx.a.id);
+  fx.b = qaCreateOrderQaProduct_(fx.token, fx.shipping, fx.stamp, label + 'B', -1, {
+    price:800, variants:[{ name:'Size', type:'text', options:[
+      { label:'M', price:800, stock:30 }, { label:'L', price:800, stock:30 }
+    ] }]
+  });
+  fx.product_ids.push(fx.b.id);
+  fx.target = qaCreateOrderQaProduct_(fx.token, fx.shipping, fx.stamp, label + 'Target', 30, { price:1000 });
+  fx.product_ids.push(fx.target.id);
+  return fx;
+}
+
+function qaRunUnifiedItemsFlow_(ctx, label, run) {
+  var fx = qaCreateCommerceFixture_(ctx, 'Unified' + label), steps = [], caught = null, output = null;
+  try {
+    qaPopulateUnifiedItemsFixture_(fx, label);
+    qaStep_(steps, 'สร้างสินค้า QA สำหรับรายการสินค้าและตัวเลือก', 'ok', { a:fx.a.id, b:fx.b.id, target:fx.target.id });
+    output = run(fx, steps) || {};
+  } catch (err) {
+    caught = err;
+    qaStep_(steps, 'เกิดข้อผิดพลาด', 'failed', { error:String(err && err.message || err) });
+  }
+  var cleanup = qaCleanupCommerceFixture_(fx);
+  qaStep_(steps, 'cleanup', cleanup.ok ? 'ok' : 'failed', cleanup);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { steps:steps, cleanup:cleanup }); throw caught; }
+  qaAssert_(cleanup.ok === true, 'Unified items fixture cleanup failed', cleanup);
+  output.steps = steps;
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaUnifiedPromoPayload_(fx, label, targetType, target) {
+  return {
+    name:'QA Unified Promo ' + label + ' ' + fx.stamp,
+    discount_type:'fixed', discount_value:100,
+    target_type:targetType, target:target,
+    starts_at:qaPastIso_(60000), no_end_date:true, enabled:true
+  };
+}
+
+function qaUnifiedGiftPayload_(fx, label, giftId, requiredItems) {
+  return {
+    name:'QA Unified Gift ' + label + ' ' + fx.stamp,
+    gift_id:giftId, condition_type:'required_items',
+    condition_json:{ match_mode:'all', required_items:requiredItems },
+    gift_qty:1, repeat_mode:'once_per_order',
+    starts_at:qaPastIso_(60000), no_end_date:true, enabled:true
+  };
+}
+
+function qaRunPromotionItemsTargetMixedFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'TargetMixed', function(fx, steps) {
+    var promo = qaCreatePromotion_(fx.token, fx.a.id, fx.stamp, 'ItemsTargetMixed', {
+      target_type:'items', target:[{ product_id:fx.a.id, variant_key:'' }, { product_id:fx.b.id, variant_key:'Size=M' }],
+      discount_value:100
+    });
+    fx.promotion_ids.push(promo.promotion_id);
+    var aRecord = qaGetProductRecord_(fx.a.id);
+    var bRecord = qaGetProductRecord_(fx.b.id);
+    var m = bRecord.variant_promotions && bRecord.variant_promotions['Size=M'];
+    var l = bRecord.variant_promotions && bRecord.variant_promotions['Size=L'];
+    qaAssert_(Number(aRecord.final_price) === 400 && aRecord.promotion
+      && String(aRecord.promotion.promotion_id) === String(promo.promotion_id), 'A snapshot must be discounted to 400', aRecord);
+    qaAssert_(m && Number(m.unit_final_price) === 700 && m.promotion
+      && String(m.promotion.promotion_id) === String(promo.promotion_id), 'B Size M snapshot must be discounted to 700', bRecord);
+    qaAssert_(l && !l.promotion && Number(l.unit_final_price) === 800, 'B Size L snapshot must stay at 800', bRecord);
+    var cart = [qaCartItem_(fx.a.id, 1, {}), qaCartItem_(fx.b.id, 1, { Size:'M' }), qaCartItem_(fx.b.id, 1, { Size:'L' })];
+    var preview = qaPreviewPromo_(cart);
+    qaAssert_(Number(qaPromoPreviewLine_(preview, fx.a.id, '').unit_final_price) === 400
+      && Number(qaPromoPreviewLine_(preview, fx.b.id, 'Size=M').unit_final_price) === 700
+      && Number(qaPromoPreviewLine_(preview, fx.b.id, 'Size=L').unit_final_price) === 800,
+      'Mixed items target must price A/M/L at 400/700/800', preview);
+    qaStep_(steps, 'ตรวจราคาเป้าหมายสินค้าและตัวเลือก', 'ok', { a:400, m:700, l:800 });
+    return { promotion_id:promo.promotion_id };
+  });
+}
+
+function qaRunPromotionItemsTargetWholeVariantRejectedFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'TargetConflict', function(fx, steps) {
+    var payload = qaUnifiedPromoPayload_(fx, 'TargetConflict', 'items', [
+      { product_id:fx.b.id, variant_key:'' }, { product_id:fx.b.id, variant_key:'Size=M' }
+    ]);
+    var res = qaCall_('createPromotionRpc', [fx.token, payload]);
+    qaAssert_(res && res.ok === false && /[ก-๙]/.test(String(res.error || '')),
+      'Whole product and keyed option in the same target must be rejected with a Thai error', res);
+    qaStep_(steps, 'ปฏิเสธเป้าหมายสินค้าและตัวเลือกที่ทับกัน', 'ok', { error:res.error });
+    return { error:res.error };
+  });
+}
+
+function qaRunPromotionItemsLegacySavedFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'LegacySaved', function(fx, steps) {
+    var promo = qaCreatePromotion_(fx.token, fx.b.id, fx.stamp, 'LegacySaved', {
+      target_type:'variant', target:[{ product_id:fx.b.id, variant_key:'Size=M' }],
+      application_mode:'conditional', condition_type:'required_products',
+      condition_json:{ match_mode:'all', required_products:[
+        { product_id:fx.a.id, min_qty:1 }, { product_id:fx.target.id, min_qty:2 }
+      ] }
+    });
+    fx.promotion_ids.push(promo.promotion_id);
+    var got = qaCall_('getPromotionRpc', [fx.token, promo.promotion_id]);
+    qaAssertOk_(got);
+    var p = got.promotion;
+    qaAssert_(p.target_type === 'items' && JSON.stringify(p.target) === JSON.stringify([
+      { product_id:String(fx.b.id), variant_key:'Size=M' }
+    ]), 'Legacy variant target must persist as the same item', p);
+    qaAssert_(p.condition_type === 'required_items' && p.condition_json.match_mode === 'all'
+      && JSON.stringify(p.condition_json.required_items) === JSON.stringify([
+        { product_id:String(fx.a.id), variant_key:'', min_qty:1 },
+        { product_id:String(fx.target.id), variant_key:'', min_qty:2 }
+      ]), 'Legacy required_products must persist as equivalent required_items', p);
+    qaStep_(steps, 'อ่านข้อมูลเก่าที่แปลงเป็นรายการ items', 'ok', { promotion_id:promo.promotion_id });
+    return { promotion_id:promo.promotion_id };
+  });
+}
+
+function qaRunPromotionRequiredItemsMixedAllFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'RequiredAll', function(fx, steps) {
+    var promo = qaCreatePromotion_(fx.token, fx.target.id, fx.stamp, 'RequiredAll', {
+      discount_value:300, target_type:'items', target:[{ product_id:fx.target.id, variant_key:'' }],
+      application_mode:'conditional', condition_type:'required_items',
+      condition_json:{ match_mode:'all', required_items:[
+        { product_id:fx.a.id, variant_key:'', min_qty:1 },
+        { product_id:fx.b.id, variant_key:'Size=M', min_qty:2 }
+      ] }
+    });
+    fx.promotion_ids.push(promo.promotion_id);
+    var incomplete = qaPreviewPromo_([
+      qaCartItem_(fx.a.id, 1, {}), qaCartItem_(fx.b.id, 1, { Size:'M' }), qaCartItem_(fx.target.id, 1, {})
+    ]);
+    var near = (incomplete.near || []).filter(function(e){ return String(e.promotion_id) === String(promo.promotion_id); })[0];
+    var missing = near && near.near && near.near.missing;
+    qaAssert_(near && near.condition_type === 'required_items' && near.condition
+      && near.condition.condition_type === 'required_items' && near.condition.match_mode === 'all'
+      && JSON.stringify(near.condition.required_items.map(function(r){ return [String(r.product_id), r.variant_key, Number(r.min_qty)]; }))
+        === JSON.stringify([[String(fx.a.id), '', 1], [String(fx.b.id), 'Size=M', 2]])
+      && near.near.type === 'required_items'
+      && near.near.match_mode === 'all' && missing && missing.length === 1
+      && String(missing[0].product_id) === String(fx.b.id) && missing[0].variant_key === 'Size=M'
+      && Number(missing[0].need) === 1 && Number(missing[0].have) === 1 && Number(missing[0].min_qty) === 2
+      && Number(qaPromoPreviewLine_(incomplete, fx.target.id, '').unit_final_price) === 1000,
+      'Near miss must report B Size M have 1, need 1, min 2 and no target discount', incomplete);
+    var cart = [qaCartItem_(fx.a.id, 1, {}), qaCartItem_(fx.b.id, 2, { Size:'M' }), qaCartItem_(fx.target.id, 1, {})];
+    var preview = qaPreviewPromo_(cart);
+    var eligible = qaPromoEligibleEntry_(preview, promo.promotion_id);
+    qaAssert_(eligible && eligible.condition.condition_type === 'required_items'
+      && eligible.condition.match_mode === 'all' && eligible.condition.required_items.length === 2
+      && eligible.target.target_type === 'items' && String(eligible.target.items[0].product_id) === String(fx.target.id)
+      && Number(qaPromoPreviewLine_(preview, fx.target.id, '').unit_final_price) === 700,
+      'Full mixed cart must qualify and discount target to 700', preview);
+    var order = qaSubmitAndAssertMatchesPreview_(fx, 'RequiredAll', cart, preview);
+    qaAssert_(Number(qaFindProductLine_(order.record, fx.target.id).unit_final_price) === 700,
+      'Persisted target line must cost 700', order.record);
+    qaStep_(steps, 'ตรวจ near และราคา preview ตรงกับออร์เดอร์', 'ok', { near:missing[0], order_id:order.order_id });
+    return { promotion_id:promo.promotion_id, order_id:order.order_id };
+  });
+}
+
+function qaRunPromotionRequiredItemsMixedAnyFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'RequiredAny', function(fx, steps) {
+    var promo = qaCreatePromotion_(fx.token, fx.target.id, fx.stamp, 'RequiredAny', {
+      discount_value:300, target_type:'items', target:[{ product_id:fx.target.id, variant_key:'' }],
+      application_mode:'conditional', condition_type:'required_items',
+      condition_json:{ match_mode:'any', required_items:[
+        { product_id:fx.a.id, variant_key:'', min_qty:1 },
+        { product_id:fx.b.id, variant_key:'Size=M', min_qty:2 }
+      ] }
+    });
+    fx.promotion_ids.push(promo.promotion_id);
+    var onlyA = qaPreviewPromo_([qaCartItem_(fx.a.id, 1, {})]);
+    qaAssert_(qaPromoEligibleHas_(onlyA, promo.promotion_id)
+      && Number(qaPromoPreviewLine_(onlyA, fx.a.id, '').unit_final_price) === 500,
+      'A alone must qualify without discounting a non-target line', onlyA);
+    var cart = [qaCartItem_(fx.a.id, 1, {}), qaCartItem_(fx.target.id, 1, {})];
+    var preview = qaPreviewPromo_(cart);
+    var eligible = qaPromoEligibleEntry_(preview, promo.promotion_id);
+    qaAssert_(eligible && eligible.condition_type === 'required_items' && eligible.match_mode === 'any'
+      && Number(qaPromoPreviewLine_(preview, fx.target.id, '').unit_final_price) === 700,
+      'A alone must satisfy any mode and discount target to 700', preview);
+    qaStep_(steps, 'เงื่อนไข any ใช้สินค้า A เพียงรายการเดียว', 'ok', { price:700 });
+    return { promotion_id:promo.promotion_id };
+  });
+}
+
+function qaRunPromotionStaleVariantWarningFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'StaleVariant', function(fx, steps) {
+    var promo = qaCreatePromotion_(fx.token, fx.b.id, fx.stamp, 'StaleVariant', {
+      target_type:'items', target:[{ product_id:fx.b.id, variant_key:'Size=M' }]
+    });
+    fx.promotion_ids.push(promo.promotion_id);
+    var before = qaCall_('getPromotionRpc', [fx.token, promo.promotion_id]);
+    qaAssertOk_(before);
+    qaAssert_(Array.isArray(before.promotion.validation_warnings) && before.promotion.validation_warnings.length === 0,
+      'Current option must not warn', before);
+    var renamed = [{ name:'Size', type:'text', options:[
+      { label:'XL', price:800, stock:30 }, { label:'L', price:800, stock:30 }
+    ] }];
+    qaAssertOk_(qaCall_('productUpdateRpc', [fx.token, fx.b.id, { variants:renamed }]));
+    try {
+      var stale = qaCall_('getPromotionRpc', [fx.token, promo.promotion_id]);
+      qaAssertOk_(stale);
+      qaAssert_(Array.isArray(stale.promotion.validation_warnings)
+        && stale.promotion.validation_warnings.length > 0
+        && /[ก-๙]/.test(String(stale.promotion.validation_warnings[0])),
+        'Renamed option must produce a Thai validation warning', stale);
+      var listed = qaCall_('listPromotionsRpc', [fx.token, { q:promo.payload.name }]);
+      qaAssertOk_(listed);
+      var row = (listed.promotions || []).filter(function(p){ return String(p.promotion_id) === String(promo.promotion_id); })[0];
+      qaAssert_(row && Array.isArray(row.validation_warnings) && row.validation_warnings.length > 0,
+        'List read must also report the stale option', listed);
+      qaStep_(steps, 'อ่านคำเตือนตัวเลือกเก่าทั้งจาก get และ list', 'ok', { warnings:stale.promotion.validation_warnings });
+    } finally {
+      qaAssertOk_(qaCall_('productUpdateRpc', [fx.token, fx.b.id, { variants:fx.b.payload.variants }]));
+    }
+    var restored = qaCall_('getPromotionRpc', [fx.token, promo.promotion_id]);
+    qaAssertOk_(restored);
+    qaAssert_(restored.promotion.validation_warnings.length === 0, 'Restored option must clear warnings', restored);
+    return { promotion_id:promo.promotion_id };
+  });
+}
+
+function qaRunGiftRequiredItemsMixedThresholdFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'GiftThreshold', function(fx, steps) {
+    var allGift = qaCreateGiftItem_(fx.token, fx.stamp, 'UnifiedAll', { stock:30 });
+    var anyGift = qaCreateGiftItem_(fx.token, fx.stamp, 'UnifiedAny', { stock:30 });
+    fx.gift_ids.push(allGift.gift_id, anyGift.gift_id);
+    var refs = [{ product_id:fx.a.id, variant_key:'', min_qty:1 },
+      { product_id:fx.b.id, variant_key:'Size=M', min_qty:1 }];
+    var allRule = qaCreateGiftRule_(fx.token, fx.stamp, 'UnifiedAll', allGift.gift_id, {
+      condition_type:'required_items', condition_json:{ match_mode:'all', required_items:refs },
+      gift_qty:2, repeat_mode:'per_threshold'
+    });
+    var anyRule = qaCreateGiftRule_(fx.token, fx.stamp, 'UnifiedAny', anyGift.gift_id, {
+      condition_type:'required_items', condition_json:{ match_mode:'any', required_items:refs },
+      gift_qty:2, repeat_mode:'per_threshold'
+    });
+    fx.rule_ids.push(allRule.rule_id, anyRule.rule_id);
+    var cart = [qaCartItem_(fx.a.id, 2, {}), qaCartItem_(fx.b.id, 3, { Size:'M' })];
+    var preview = qaCall_('previewGiftEligibilityRpc', [{ items:cart }]);
+    qaAssertOk_(preview);
+    var all = (preview.eligible || []).filter(function(e){ return String(e.rule_id) === String(allRule.rule_id); })[0];
+    var any = (preview.eligible || []).filter(function(e){ return String(e.rule_id) === String(anyRule.rule_id); })[0];
+    qaAssert_(all && all.condition_type === 'required_items' && Number(all.gift.qty) === 4
+      && any && any.condition_type === 'required_items' && Number(any.gift.qty) === 10,
+      'ALL must grant 2 rounds x 2; ANY must grant 5 rounds x 2', preview);
+    var submit = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-unified-gift', fx.stamp, 'Buyer', fx.a.id, fx.shipping, { items:cart }), fx.order_ids);
+    qaAssertOk_(submit);
+    var order = qaReadOrder_(fx.token, qaOrderIdsFromSubmit_(submit)[0]);
+    var allLines = qaActiveGiftLines_(order, allGift.gift_id);
+    var anyLines = qaActiveGiftLines_(order, anyGift.gift_id);
+    qaAssert_(allLines.length === 1 && Number(allLines[0].gift_qty) === 4
+      && anyLines.length === 1 && Number(anyLines[0].gift_qty) === 10,
+      'Persisted gifts must match the 4/10 preview quantities', order);
+    qaStep_(steps, 'ตรวจจำนวนของแถมแบบ all และ any', 'ok', { all:4, any:10 });
+    return { order_id:order.order_id, all_qty:4, any_qty:10 };
+  });
+}
+
+function qaRunGiftRequiredItemsDuplicateRejectedFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'GiftDuplicate', function(fx, steps) {
+    var gift = qaCreateGiftItem_(fx.token, fx.stamp, 'UnifiedDuplicate', { stock:10 });
+    fx.gift_ids.push(gift.gift_id);
+    var payload = qaUnifiedGiftPayload_(fx, 'Duplicate', gift.gift_id, [
+      { product_id:fx.b.id, variant_key:'Size=M', min_qty:1 },
+      { product_id:fx.b.id, variant_key:'Size=M', min_qty:2 }
+    ]);
+    var res = qaCall_('createGiftRuleRpc', [fx.token, payload]);
+    qaAssert_(res && res.ok === false && String(res.error || '').indexOf('REQUIRED_ITEM_DUPLICATE:') === 0,
+      'Duplicate required item must be rejected with REQUIRED_ITEM_DUPLICATE', res);
+    qaStep_(steps, 'ปฏิเสธรายการเงื่อนไขซ้ำ', 'ok', { error:res.error });
+    return { error:res.error };
+  });
+}
+
+function qaRunGiftRequiredItemsWholeVariantAllowedFlow_(ctx) {
+  return qaRunUnifiedItemsFlow_(ctx, 'GiftWholeVariant', function(fx, steps) {
+    var gift = qaCreateGiftItem_(fx.token, fx.stamp, 'UnifiedWholeVariant', { stock:10 });
+    fx.gift_ids.push(gift.gift_id);
+    var rule = qaCreateGiftRule_(fx.token, fx.stamp, 'UnifiedWholeVariant', gift.gift_id, {
+      condition_type:'required_items', condition_json:{ match_mode:'all', required_items:[
+        { product_id:fx.b.id, variant_key:'', min_qty:2 },
+        { product_id:fx.b.id, variant_key:'Size=M', min_qty:1 }
+      ] }, gift_qty:2
+    });
+    fx.rule_ids.push(rule.rule_id);
+    var got = qaCall_('getGiftRuleRpc', [fx.token, rule.rule_id]);
+    qaAssertOk_(got);
+    qaAssert_(got.rule.condition_type === 'required_items' && got.rule.condition_json.match_mode === 'all'
+      && JSON.stringify(got.rule.condition_json.required_items) === JSON.stringify([
+        { product_id:String(fx.b.id), variant_key:'', min_qty:2 },
+        { product_id:String(fx.b.id), variant_key:'Size=M', min_qty:1 }
+      ]), 'Whole and keyed entries must both persist in the condition', got);
+    var onlyWhole = qaCall_('previewGiftEligibilityRpc', [{ items:[qaCartItem_(fx.b.id, 2, { Size:'L' })] }]);
+    var both = qaCall_('previewGiftEligibilityRpc', [{ items:[
+      qaCartItem_(fx.b.id, 1, { Size:'L' }), qaCartItem_(fx.b.id, 1, { Size:'M' })
+    ] }]);
+    qaAssertOk_(onlyWhole); qaAssertOk_(both);
+    var eligible = (both.eligible || []).filter(function(e){ return String(e.rule_id) === String(rule.rule_id); })[0];
+    qaAssert_(!qaHasEligibleRule_(onlyWhole, rule.rule_id) && eligible && Number(eligible.gift.qty) === 2,
+      'Only whole product must fail; whole product plus keyed option must grant two gifts', { only_whole:onlyWhole, both:both });
+    qaStep_(steps, 'ยืนยันเงื่อนไขสินค้าทั้งตัวและตัวเลือก', 'ok', { gift_qty:2 });
+    return { rule_id:rule.rule_id, gift_qty:2 };
+  });
 }
