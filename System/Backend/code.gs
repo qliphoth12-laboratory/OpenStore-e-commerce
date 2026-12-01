@@ -4614,6 +4614,103 @@ function getPromotionStatus_(promo, now) {
   return status === 'ended' ? 'expired' : status;
 }
 
+// Normalize one product or variant reference, including an optional quantity.
+// Empty product IDs are not usable references.
+function _normalizeItemRef_(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  var productId = String(raw.product_id == null ? '' : raw.product_id).trim();
+  if (!productId) return null;
+  var ref = {
+    product_id: productId,
+    variant_key: raw.variant_key == null ? '' : String(raw.variant_key).trim()
+  };
+  if (raw.min_qty != null && raw.min_qty !== '') ref.min_qty = Number(raw.min_qty);
+  return ref;
+}
+
+// Convert legacy promotion targets to item references without changing the input.
+// Unknown target types remain unknown for caller validation.
+function _legacyTargetToItems_(targetType, target) {
+  if (targetType === 'all') return { target_type: 'all', target: [] };
+  if (targetType !== 'product' && targetType !== 'variant' && targetType !== 'items') {
+    return { target_type: String(targetType || ''), target: [] };
+  }
+  var refs = [];
+  var entries = Array.isArray(target) ? target : [];
+  for (var i = 0; i < entries.length; i++) {
+    var ref = _normalizeItemRef_(entries[i]);
+    if (!ref) continue;
+    if (targetType === 'product') ref.variant_key = '';
+    refs.push(ref);
+  }
+  return { target_type: 'items', target: refs };
+}
+
+// Convert legacy required-product or required-variant conditions to item refs.
+// Parsed condition data and its entries are copied before normalization.
+function _legacyConditionToItems_(conditionType, conditionJson) {
+  if (typeof conditionJson === 'string') {
+    try { conditionJson = JSON.parse(conditionJson); } catch (_) { conditionJson = {}; }
+  }
+  if (!conditionJson || typeof conditionJson !== 'object' || Array.isArray(conditionJson)) conditionJson = {};
+  if (conditionType === 'min_subtotal') {
+    var copy = {};
+    for (var key in conditionJson) {
+      if (Object.prototype.hasOwnProperty.call(conditionJson, key)) copy[key] = conditionJson[key];
+    }
+    return { condition_type: conditionType, condition_json: copy };
+  }
+  if (conditionType !== 'required_products' && conditionType !== 'required_variants' && conditionType !== 'required_items') {
+    return { condition_type: conditionType, condition_json: {} };
+  }
+  var sourceKey = conditionType === 'required_products' ? 'required_products'
+    : conditionType === 'required_variants' ? 'required_variants' : 'required_items';
+  var entries = Array.isArray(conditionJson[sourceKey]) ? conditionJson[sourceKey] : [];
+  var refs = [];
+  for (var i = 0; i < entries.length; i++) {
+    var ref = _normalizeItemRef_(entries[i]);
+    if (!ref) continue;
+    if (conditionType === 'required_products') ref.variant_key = '';
+    refs.push(ref);
+  }
+  return {
+    condition_type: 'required_items',
+    condition_json: { match_mode: conditionJson.match_mode === 'any' ? 'any' : 'all', required_items: refs }
+  };
+}
+
+// Match a cart line to a product-wide or exact-variant item reference.
+function _itemRefMatches_(ref, productId, variantKey) {
+  if (!ref) return false;
+  return String(ref.product_id) === String(productId)
+    && (ref.variant_key == null || ref.variant_key === ''
+      || String(ref.variant_key) === String(variantKey || ''));
+}
+
+// Rank an exact variant above a product-wide item reference.
+function _itemRefRank_(ref) {
+  return ref && typeof ref.variant_key === 'string' && ref.variant_key !== '' ? 3 : 2;
+}
+
+// Sum quantities on every cart line matched by an item reference.
+function _itemRefQty_(ref, items) {
+  if (!Array.isArray(items)) return 0;
+  var qty = 0;
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    if (item && _itemRefMatches_(ref, item.product_id, item.variant_key)) qty += Number(item.qty || 0);
+  }
+  return qty;
+}
+
+// Check whether two item references can address the same product or variant.
+function _itemRefsOverlap_(a, b) {
+  if (!a || !b || String(a.product_id) !== String(b.product_id)) return false;
+  var aKey = a.variant_key == null ? '' : String(a.variant_key);
+  var bKey = b.variant_key == null ? '' : String(b.variant_key);
+  return aKey === '' || bKey === '' || aKey === bKey;
+}
+
 function promoMatchesTarget_(promo, productId, variantKey) {
   var t = promo.target_type;
   var arr = Array.isArray(promo.target) ? promo.target : [];

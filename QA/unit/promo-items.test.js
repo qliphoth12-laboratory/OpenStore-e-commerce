@@ -30,7 +30,14 @@ const BACKEND_FUNCTIONS = [
   'evaluateMinSubtotalGiftRule_',
   'evaluateRequiredProductsGiftRule_',
   'evaluateRequiredVariantsGiftRule_',
-  'evaluateGiftRule_'
+  'evaluateGiftRule_',
+  '_normalizeItemRef_',
+  '_legacyTargetToItems_',
+  '_legacyConditionToItems_',
+  '_itemRefMatches_',
+  '_itemRefRank_',
+  '_itemRefQty_',
+  '_itemRefsOverlap_'
 ];
 
 const be = loadBackend(BACKEND_FUNCTIONS);
@@ -241,6 +248,180 @@ r.test('required_variants counts only the exact key (duplicate lines summed)', (
 r.test('empty requirement lists give 0', () => {
   assert.strictEqual(be.evaluateGiftRule_(rule('required_products', { required_products: [] }), giftCart, NOW), 0);
   assert.strictEqual(be.evaluateGiftRule_(rule('required_variants', {}), giftCart, NOW), 0);
+});
+
+/* ---------------------------------------------------------------- 5 */
+r.section('5. item reference normalization (_normalizeItemRef_)');
+
+r.test('trims IDs and keys, and keeps only normalized fields', () => {
+  const actual = be._normalizeItemRef_({ product_id: ' P1 ', variant_key: ' ' + VK_S_BLACK + ' ', extra: true });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), { product_id: 'P1', variant_key: VK_S_BLACK });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._normalizeItemRef_({ product_id: 12 }))),
+    { product_id: '12', variant_key: '' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._normalizeItemRef_({ product_id: 'P1', variant_key: null }))),
+    { product_id: 'P1', variant_key: '' });
+});
+r.test('rejects non-objects and empty product IDs', () => {
+  [null, undefined, '', 17, { product_id: '  ' }, { product_id: null }, {}].forEach((raw) => {
+    assert.strictEqual(be._normalizeItemRef_(raw), null);
+  });
+});
+r.test('keeps min_qty only when present, converting without validation', () => {
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._normalizeItemRef_({ product_id: 'P1', min_qty: '2.5' }))),
+    { product_id: 'P1', variant_key: '', min_qty: 2.5 });
+  [undefined, null, ''].forEach((min_qty) => {
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(be._normalizeItemRef_({ product_id: 'P1', min_qty }), 'min_qty'), false);
+  });
+  assert.strictEqual(be._normalizeItemRef_({ product_id: 'P1', min_qty: 0 }).min_qty, 0);
+  assert.strictEqual(Number.isNaN(be._normalizeItemRef_({ product_id: 'P1', min_qty: 'bad' }).min_qty), true);
+});
+
+/* ---------------------------------------------------------------- 6 */
+r.section('6. legacy target conversion (_legacyTargetToItems_)');
+
+r.test('all becomes an empty all target; unknown types stay unknown', () => {
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyTargetToItems_('all', [{ product_id: 'P1' }]))),
+    { target_type: 'all', target: [] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyTargetToItems_('bogus', [{ product_id: 'P1' }]))),
+    { target_type: 'bogus', target: [] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyTargetToItems_(null, []))),
+    { target_type: '', target: [] });
+});
+r.test('product forces empty variant keys and drops invalid entries without mutation', () => {
+  const input = [{ product_id: ' P1 ', variant_key: VK_S_BLACK, min_qty: '2' }, { product_id: 'P2' }, null, { product_id: ' ' }];
+  const before = JSON.stringify(input);
+  const actual = be._legacyTargetToItems_('product', input);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), {
+    target_type: 'items', target: [{ product_id: 'P1', variant_key: '', min_qty: 2 }, { product_id: 'P2', variant_key: '' }]
+  });
+  assert.strictEqual(JSON.stringify(input), before);
+  assert.notStrictEqual(actual.target[0], input[0]);
+});
+r.test('variant keeps keys, and items normalizes its entries', () => {
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyTargetToItems_('variant', [
+    { product_id: 'P1', variant_key: VK_S_BLACK }, { product_id: 'P2', variant_key: '' }
+  ]))), { target_type: 'items', target: [
+    { product_id: 'P1', variant_key: VK_S_BLACK }, { product_id: 'P2', variant_key: '' }
+  ] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyTargetToItems_('items', [
+    { product_id: ' P1 ', variant_key: ' ' + VK_M_BLACK + ' ' }, { product_id: '' }
+  ]))), { target_type: 'items', target: [{ product_id: 'P1', variant_key: VK_M_BLACK }] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyTargetToItems_('items', null))),
+    { target_type: 'items', target: [] });
+});
+
+/* ---------------------------------------------------------------- 7 */
+r.section('7. legacy condition conversion (_legacyConditionToItems_)');
+
+r.test('min_subtotal keeps a shallow copy and accepts JSON strings', () => {
+  const source = { min_subtotal: 300, metadata: { note: 'kept' } };
+  const actual = be._legacyConditionToItems_('min_subtotal', source);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), { condition_type: 'min_subtotal', condition_json: source });
+  assert.notStrictEqual(actual.condition_json, source);
+  assert.strictEqual(actual.condition_json.metadata, source.metadata);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyConditionToItems_('min_subtotal', '{"min_subtotal":400}'))),
+    { condition_type: 'min_subtotal', condition_json: { min_subtotal: 400 } });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyConditionToItems_('min_subtotal', null))),
+    { condition_type: 'min_subtotal', condition_json: {} });
+});
+r.test('required_products forces product-wide refs, preserves quantities, and does not mutate input', () => {
+  const source = { match_mode: 'any', required_products: [
+    { product_id: ' P1 ', variant_key: VK_S_BLACK, min_qty: '3' }, { product_id: 'P2' }, { product_id: '' }
+  ] };
+  const before = JSON.stringify(source);
+  const actual = be._legacyConditionToItems_('required_products', source);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), { condition_type: 'required_items', condition_json: {
+    match_mode: 'any', required_items: [{ product_id: 'P1', variant_key: '', min_qty: 3 }, { product_id: 'P2', variant_key: '' }]
+  } });
+  assert.strictEqual(JSON.stringify(source), before);
+  assert.notStrictEqual(actual.condition_json.required_items[0], source.required_products[0]);
+});
+r.test('required_variants keeps exact keys, with match_mode defaulting to all', () => {
+  const actual = be._legacyConditionToItems_('required_variants', { match_mode: 'invalid', required_variants: [
+    { product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }, null
+  ] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), { condition_type: 'required_items', condition_json: {
+    match_mode: 'all', required_items: [{ product_id: 'P1', variant_key: VK_S_BLACK, min_qty: 2 }]
+  } });
+});
+r.test('required_items parses strings and normalizes entries without defaulting min_qty', () => {
+  const actual = be._legacyConditionToItems_('required_items', JSON.stringify({
+    match_mode: 'any', required_items: [{ product_id: ' P1 ', variant_key: ' ' + VK_M_BLACK + ' ' }, { product_id: null }]
+  }));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), { condition_type: 'required_items', condition_json: {
+    match_mode: 'any', required_items: [{ product_id: 'P1', variant_key: VK_M_BLACK }]
+  } });
+});
+r.test('invalid JSON and unknown conditions return safe empty condition data', () => {
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyConditionToItems_('required_items', '{bad'))),
+    { condition_type: 'required_items', condition_json: { match_mode: 'all', required_items: [] } });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(be._legacyConditionToItems_('unknown', { required_items: [{ product_id: 'P1' }] }))),
+    { condition_type: 'unknown', condition_json: {} });
+});
+
+/* ---------------------------------------------------------------- 8 */
+r.section('8. item reference matching (_itemRefMatches_)');
+
+r.test('empty or missing key matches any variant of its product', () => {
+  assert.strictEqual(be._itemRefMatches_({ product_id: 'P1', variant_key: '' }, 'P1', VK_S_BLACK), true);
+  assert.strictEqual(be._itemRefMatches_({ product_id: 'P1' }, 'P1', ''), true);
+  assert.strictEqual(be._itemRefMatches_({ product_id: 'P1', variant_key: '' }, 'P2', VK_S_BLACK), false);
+});
+r.test('specific key matches only that product and combination', () => {
+  const ref = { product_id: 'P1', variant_key: VK_S_BLACK };
+  assert.strictEqual(be._itemRefMatches_(ref, 'P1', VK_S_BLACK), true);
+  assert.strictEqual(be._itemRefMatches_(ref, 'P1', VK_M_BLACK), false);
+  assert.strictEqual(be._itemRefMatches_(ref, 'P1', ''), false);
+  assert.strictEqual(be._itemRefMatches_(ref, 'P2', VK_S_BLACK), false);
+});
+
+/* ---------------------------------------------------------------- 9 */
+r.section('9. item reference rank (_itemRefRank_)');
+
+r.test('non-empty string keys rank 3; product-wide or non-string keys rank 2', () => {
+  assert.strictEqual(be._itemRefRank_({ variant_key: VK_S_BLACK }), 3);
+  assert.strictEqual(be._itemRefRank_({ variant_key: '' }), 2);
+  assert.strictEqual(be._itemRefRank_({}), 2);
+  assert.strictEqual(be._itemRefRank_({ variant_key: 1 }), 2);
+});
+
+/* ---------------------------------------------------------------- 10 */
+r.section('10. item reference quantity (_itemRefQty_)');
+
+r.test('exact key sums duplicate matching lines only', () => {
+  const items = [line('P1', VK_S_BLACK, 2), line('P1', VK_S_BLACK, 3), line('P1', VK_M_BLACK, 4), line('P2', VK_S_BLACK, 5)];
+  assert.strictEqual(be._itemRefQty_({ product_id: 'P1', variant_key: VK_S_BLACK }, items), 5);
+  assert.strictEqual(be._itemRefQty_({ product_id: 'P1', variant_key: VK_S_BROWN }, items), 0);
+});
+r.test('empty key sums all variants and product-only lines', () => {
+  const items = [line('P1', VK_S_BLACK, 2), line('P1', VK_M_BLACK, 3), line('P1', '', 4), line('P2', '', 9)];
+  assert.strictEqual(be._itemRefQty_({ product_id: 'P1', variant_key: '' }, items), 9);
+  assert.strictEqual(be._itemRefQty_({ product_id: 'P1' }, items), 9);
+});
+r.test('coerces quantities with Number and returns zero for non-array items', () => {
+  assert.strictEqual(be._itemRefQty_({ product_id: 'P1' }, [line('P1', '', '2'), line('P1', '', 0)]), 2);
+  assert.strictEqual(be._itemRefQty_({ product_id: 'P1' }, null), 0);
+  assert.strictEqual(be._itemRefQty_({ product_id: 'P1' }, {}), 0);
+});
+
+/* ---------------------------------------------------------------- 11 */
+r.section('11. item reference overlap (_itemRefsOverlap_)');
+
+r.test('product-wide refs overlap each other and every key of that product', () => {
+  const root = { product_id: 'P1', variant_key: '' };
+  const missing = { product_id: 'P1' };
+  const black = { product_id: 'P1', variant_key: VK_S_BLACK };
+  assert.strictEqual(be._itemRefsOverlap_(root, root), true);
+  assert.strictEqual(be._itemRefsOverlap_(root, missing), true);
+  assert.strictEqual(be._itemRefsOverlap_(root, black), true);
+  assert.strictEqual(be._itemRefsOverlap_(black, root), true);
+});
+r.test('specific refs overlap the same key, but not another key or product', () => {
+  const black = { product_id: 'P1', variant_key: VK_S_BLACK };
+  assert.strictEqual(be._itemRefsOverlap_(black, { product_id: 'P1', variant_key: VK_S_BLACK }), true);
+  assert.strictEqual(be._itemRefsOverlap_(black, { product_id: 'P1', variant_key: VK_M_BLACK }), false);
+  assert.strictEqual(be._itemRefsOverlap_(black, { product_id: 'P2', variant_key: VK_S_BLACK }), false);
+  assert.strictEqual(be._itemRefsOverlap_({ product_id: 'P1', variant_key: '' }, { product_id: 'P2', variant_key: '' }), false);
 });
 
 r.done();
