@@ -269,13 +269,12 @@ main .panel {
           <div class="col-md-6"><label class="form-label fw-semibold">ประเภทเงื่อนไข *</label>
             <select class="form-select" id="grType">
               <option value="min_subtotal">ซื้อครบยอดที่กำหนด</option>
-              <option value="required_products">ซื้อสินค้าที่กำหนด</option>
-              <option value="required_variants">ซื้อรุ่น/ตัวเลือกที่กำหนด</option>
+              <option value="required_items">ซื้อสินค้าที่กำหนด</option>
             </select>
           </div>
           <div class="col-md-12 d-none" id="grMatchModeWrap">
             <label class="form-label">รูปแบบการนับเงื่อนไข</label>
-            <div class="btn-group w-100" role="group" aria-label="match mode">
+            <div class="btn-group w-100" role="group" aria-label="รูปแบบการนับเงื่อนไข">
               <input type="radio" class="btn-check" name="grMatchMode" id="grMatchAll" value="all" checked>
               <label class="btn btn-outline-dark" for="grMatchAll">ต้องซื้อครบทุกอย่าง</label>
               <input type="radio" class="btn-check" name="grMatchMode" id="grMatchAny" value="any">
@@ -293,13 +292,6 @@ main .panel {
               <button type="button" class="btn btn-outline-dark btn-sm pill" id="btnAddProductCond"><i class="bi bi-plus-lg me-1"></i>เพิ่มสินค้า</button>
             </label>
             <div id="grProductsList" class="mt-1"><div class="text-muted small">— ยังไม่ได้เลือกสินค้า —</div></div>
-          </div>
-          <div class="col-md-12 d-none" id="grCondVariants">
-            <label class="form-label d-flex align-items-center justify-content-between">
-              <span>รุ่น/ตัวเลือกที่ต้องซื้อ</span>
-              <button type="button" class="btn btn-outline-dark btn-sm pill" id="btnAddVariantCond"><i class="bi bi-plus-lg me-1"></i>เพิ่มรุ่น</button>
-            </label>
-            <div id="grVariantsList" class="mt-1"><div class="text-muted small">— ยังไม่ได้เลือกรุ่น —</div></div>
           </div>
           <div class="col-md-6">
             <label class="form-label">วันที่เริ่ม</label>
@@ -344,7 +336,7 @@ main .panel {
   </div>
 </div>
 
-<!-- Product Picker Modal (used for both required_products and required_variants) -->
+<!-- Product Picker Modal -->
 <div class="modal fade" id="productPickerModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
@@ -376,8 +368,7 @@ var _itemModal = null, _ruleModal = null, _giftPickerModal = null, _productPicke
 var _giftItemSaveInFlight = false, _giftRuleSaveInFlight = false;
 var _giImageData = null;
 // Live state of the visual condition builder
-var _grProductRows = []; // [{product_id, min_qty}]
-var _grVariantRows = []; // [{product_id, variant_key, selected_variants:{...}, min_qty}]
+var _grItemRows = []; // [{product_id, variant_key, min_qty}]
 
 function _giftIsPositiveInteger(value) {
   var n = Number(value);
@@ -403,22 +394,6 @@ function _giftOperationalBadge(record) {
   if (!record || record.operational !== false) return '';
   var detail = (record.validation_errors || []).join(', ');
   return ' <span class="badge bg-danger-subtle text-danger-emphasis" title="'+escAttr(detail)+'">ข้อมูลไม่ถูกต้อง</span>';
-}
-function _giftValidateVariantRow(row) {
-  var product = _findProduct(row && row.product_id);
-  if (!product) return 'ไม่พบสินค้าที่อ้างอิง';
-  var selected = (row && row.selected_variants) || {};
-  var groups = product.variants || [];
-  if (!groups.length) return 'สินค้าที่เลือกไม่มีตัวเลือกสินค้า กรุณาใช้เงื่อนไขสินค้าแทน';
-  for (var i = 0; i < groups.length; i++) {
-    var group = groups[i] || {};
-    var value = selected[group.name];
-    if (!value) return 'กรุณาเลือกตัวเลือกให้ครบทุกกลุ่มของสินค้า ' + (product.title || product.id);
-    var exists = (group.options || []).some(function(option){ return String(option.label) === String(value); });
-    if (!exists) return 'ค่าตัวเลือกของสินค้า ' + (product.title || product.id) + ' ไม่มีอยู่ในระบบ';
-  }
-  if (Object.keys(selected).length !== groups.length) return 'ชุดตัวเลือกของสินค้า ' + (product.title || product.id) + ' ไม่ถูกต้อง';
-  return '';
 }
 var _productPickerCb = null; // callback set when opening the product picker
 var _giOriginalImageUrl = '';
@@ -763,8 +738,8 @@ function renderRulesTable(){
     + '<thead><tr><th>ชื่อ</th><th>ของแถม</th><th>ประเภท</th><th>ช่วงเวลา</th><th class="admin-cell-center">สถานะ</th><th class="text-end">การจัดการ</th></tr></thead><tbody>';
   pageRules.forEach(function(r){
     var gName = giftMap[r.gift_id] ? giftMap[r.gift_id].name : '—';
-    var typeLabel = ({min_subtotal:'ยอดขั้นต่ำ',required_products:'สินค้าที่กำหนด',required_variants:'รุ่นที่กำหนด'})[r.condition_type]||r.condition_type;
-    if ((r.condition_type === 'required_products' || r.condition_type === 'required_variants') && (r.condition_json||{}).match_mode === 'any') {
+    var typeLabel = ({min_subtotal:'ยอดขั้นต่ำ',required_items:'สินค้าที่กำหนด',required_products:'สินค้าที่กำหนด',required_variants:'สินค้าที่กำหนด'})[r.condition_type]||r.condition_type;
+    if ((r.condition_type === 'required_items' || r.condition_type === 'required_products' || r.condition_type === 'required_variants') && (r.condition_json||{}).match_mode === 'any') {
       typeLabel += ' <span class="badge bg-secondary-subtle text-secondary-emphasis">อย่างใดอย่างหนึ่ง</span>';
     }
     var period = '<div class="admin-sub-text">เริ่ม '+(r.starts_at ? escHtml(fmtDateTime(r.starts_at)) : 'ทันที')+'</div>';
@@ -874,36 +849,36 @@ function refresh(opts){
 
 // Mirror of backend _buildVariantKey: stable "groupName=optionLabel|..." with sorted group names.
 function _buildVariantKey(selected) {
-  var keys = Object.keys(selected || {}).filter(function(k){ return selected[k]; }).sort();
-  return keys.map(function(k){ return k + '=' + selected[k]; }).join('|');
+  var keys = Object.keys(selected || {}).sort();
+  return keys.map(function(k){ return k + '=' + String(selected[k] || ''); }).join('|');
 }
-// Keep the visual selection and variant_key in sync. Each variant group starts
-// with its first available option instead of an empty "— group name —" value.
-function _withDefaultVariantSelections(product, selected) {
-  var current = selected || {};
-  var normalized = {};
-  ((product && product.variants) || []).forEach(function(group){
-    var groupName = String(group.name || '');
-    if (!groupName) return;
-    var labels = (group.options || []).map(function(option){
-      return String(option.label || '');
-    }).filter(function(label){ return !!label; });
-    if (!labels.length) return;
-    var existing = String(current[groupName] || '');
-    normalized[groupName] = labels.indexOf(existing) >= 0 ? existing : labels[0];
+function _grCombos(product){
+  var groups=(product&&product.variants)||[];
+  if(!groups.length)return [];
+  var rows=[{selected:{},labels:[]}];
+  groups.forEach(function(g){
+    var next=[];
+    rows.forEach(function(row){
+      (g.options||[]).forEach(function(o){
+        if(!String(g.name||'')||!String(o.label||''))return;
+        var selected=Object.assign({},row.selected);
+        selected[g.name]=String(o.label);
+        next.push({selected:selected,labels:row.labels.concat([String(o.label)])});
+      });
+    });
+    rows=next;
   });
-  return normalized;
+  return rows.map(function(row){return {variant_key:_buildVariantKey(row.selected),label:row.labels.join(' / ')};});
+}
+function _grToItems(type,cj){
+  var key=type==='required_products'?'required_products':type==='required_variants'?'required_variants':'required_items';
+  return (Array.isArray(cj[key])?cj[key]:[]).map(function(r){
+    return {product_id:String(r.product_id||''),variant_key:type==='required_products'?'':String(r.variant_key||''),min_qty:r.min_qty===undefined?'':Number(r.min_qty)};
+  });
 }
 function _findProduct(id) { return _productsCache.filter(function(p){ return String(p.id) === String(id); })[0] || null; }
 function _findGift(id)    { return _itemsCache.filter(function(g){ return String(g.gift_id) === String(id); })[0] || null; }
-function _giftHasSelectableVariants(product) {
-  var groups = (product && product.variants) || [];
-  return groups.length > 0 && groups.every(function(group){
-    return !!String(group && group.name || '').trim()
-      && (group.options || []).some(function(option){ return !!String(option && option.label || '').trim(); });
-  });
-}
-function _giftProductPickerReason(product, variantsOnly) {
+function _giftProductPickerReason(product) {
   if (!product) return 'ไม่พบข้อมูลสินค้า';
   var status = String(product.sale_status || '').toLowerCase();
   if (!status && product.sale_mode === 'disabled') status = 'disabled';
@@ -917,7 +892,6 @@ function _giftProductPickerReason(product, variantsOnly) {
     if (!Array.isArray(product.allowed_shipping_ids) || !product.allowed_shipping_ids.length) return 'สินค้านี้ยังไม่ได้กำหนดวิธีจัดส่ง';
     return 'วิธีจัดส่งของสินค้านี้ยังไม่เปิดใช้งาน';
   }
-  if (variantsOnly && !_giftHasSelectableVariants(product)) return 'สินค้านี้ไม่มีรุ่น/ตัวเลือกให้เลือก';
   return '';
 }
 function _giftPickerReasonAttrs(reason) {
@@ -932,11 +906,6 @@ function _initGiftPickerTooltips(root) {
     bootstrap.Tooltip.getOrCreateInstance(el, { container:'body', trigger:'hover focus' });
   });
 }
-function _formatVariantKeyLabel(key) {
-  if (!key) return '';
-  return key.split('|').map(function(seg){ return seg.replace('=', ': '); }).join(' • ');
-}
-
 function openAddItem(){
   _editId = null;
   document.getElementById('itemModalTitle').textContent = 'เพิ่มของแถม';
@@ -1059,26 +1028,23 @@ function saveItem(){
 function condTypeChanged(){
   var t = document.getElementById('grType').value;
   document.getElementById('grCondMinSubtotal').classList.toggle('d-none', t !== 'min_subtotal');
-  document.getElementById('grCondProducts').classList.toggle('d-none', t !== 'required_products');
-  document.getElementById('grCondVariants').classList.toggle('d-none', t !== 'required_variants');
-  document.getElementById('grMatchModeWrap').classList.toggle('d-none', t !== 'required_products' && t !== 'required_variants');
+  document.getElementById('grCondProducts').classList.toggle('d-none', t !== 'required_items');
+  document.getElementById('grMatchModeWrap').classList.toggle('d-none', t !== 'required_items');
   _renderRepeatPreview();
 }
 
-// Currently selected match mode ('all' | 'any') for product/variant conditions.
+// Currently selected match mode for item conditions.
 function _grMatchMode() {
   var el = document.querySelector('input[name="grMatchMode"]:checked');
   return (el && el.value === 'any') ? 'any' : 'all';
 }
-// Return every variant row involved in a duplicate (same product_id + variant_key).
-function _grDuplicateVariantIdx() {
-  var seen = {}, dup = {};
-  _grVariantRows.forEach(function(r, i){
-    var k = String(r.product_id||'') + '|' + _buildVariantKey(r.selected_variants || {});
-    if (seen[k] !== undefined) { dup[seen[k]] = true; dup[i] = true; }
-    else seen[k] = i;
+function _grDuplicateItemIdx(){
+  var seen={},dups={};
+  _grItemRows.forEach(function(r,i){
+    var k=JSON.stringify([String(r.product_id||''),String(r.variant_key||'')]);
+    if(seen[k]!==undefined){dups[seen[k]]=true;dups[i]=true;}else seen[k]=i;
   });
-  return dup;
+  return dups;
 }
 
 // ===== Live gift-reward preview (mirrors backend award math) =====
@@ -1114,16 +1080,12 @@ function _renderRepeatPreview() {
   var gift = _findGift(document.getElementById('grGiftId').value || '');
   var giftName = (gift && gift.name) ? gift.name : 'ของแถม';
   var pieceWord = 'ชิ้น';
-  var matchMode = (type === 'required_products' || type === 'required_variants') ? _grMatchMode() : 'all';
+  var matchMode = type === 'required_items' ? _grMatchMode() : 'all';
   var anyMode = matchMode === 'any';
 
   // Duplicate rows are already highlighted in the builder. Hide the calculation preview
   // until they are fixed so the save error remains the single textual warning.
-  var hasDup = false;
-  if (type === 'required_variants') { hasDup = Object.keys(_grDuplicateVariantIdx()).length > 0; }
-  else if (type === 'required_products') {
-    var ps = {}; _grProductRows.forEach(function(r){ var k = String(r.product_id||''); if (ps[k]) hasDup = true; else ps[k] = 1; });
-  }
+  var hasDup = type === 'required_items' && Object.keys(_grDuplicateItemIdx()).length > 0;
   if (hasDup) {
     box.style.display = 'none';
     box.innerHTML = '';
@@ -1137,15 +1099,14 @@ function _renderRepeatPreview() {
     configured = minSub > 0;
     reqHtml = 'ซื้อครบยอด <b>' + _grFmtBaht(minSub) + '</b>';
   } else {
-    var rows = (type === 'required_products') ? _grProductRows : _grVariantRows;
-    entries = rows.map(function(r){
-      var p = _findProduct(r.product_id);
-      var base = (p && p.title) ? p.title : '(สินค้าถูกลบ)';
-      if (type === 'required_variants') {
-        var vk = _formatVariantKeyLabel(_buildVariantKey(r.selected_variants || {}));
-        if (vk) base += ' (' + vk + ')';
+    entries = _grItemRows.map(function(r){
+      var p=_findProduct(r.product_id),base=(p&&p.title)?p.title:'(สินค้าถูกลบ)';
+      if(r.variant_key){
+        var c=p&&_grCombos(p).filter(function(x){return x.variant_key===r.variant_key;})[0];
+        base+=' · '+(c?c.label:(String(r.variant_key).split('|').every(function(x){return x.indexOf('=')>=0;})
+          ?String(r.variant_key).split('|').map(function(x){return x.slice(x.indexOf('=')+1);}).join(' / '):'ตัวเลือกไม่พร้อมใช้งาน'));
       }
-      return { label: base, minQ: Number(r.min_qty) };
+      return {label:base,minQ:Number(r.min_qty)};
     });
     configured = entries.length > 0 && entries.every(function(entry){ return _giftIsPositiveInteger(entry.minQ); });
     var reqParts = entries.map(function(e){ return '<b>' + escHtml(e.label) + '</b> ×' + e.minQ; });
@@ -1294,8 +1255,8 @@ function openGiftPicker() {
   _giftPickerModal.show();
 }
 
-// Open the product picker modal. Variant mode only shows products with selectable variants.
-function openProductPicker(cb, variantsOnly) {
+// Open the product picker modal for all products.
+function openProductPicker(cb) {
   _productPickerCb = cb;
   var grid = document.getElementById('productPickerGrid');
   var search = document.getElementById('productPickerSearch');
@@ -1303,21 +1264,18 @@ function openProductPicker(cb, variantsOnly) {
   function _render(filter) {
     var f = String(filter||'').toLowerCase();
     var list = _productsCache.filter(function(p){
-      if (variantsOnly && !_giftHasSelectableVariants(p)) return false;
       if (!f) return true;
       return String(p.title||'').toLowerCase().indexOf(f) >= 0;
     });
     if (!list.length) {
-      var emptyText = variantsOnly
-        ? (f ? 'ไม่พบสินค้าที่มีรุ่น/ตัวเลือก' : 'ยังไม่มีสินค้าที่มีรุ่น/ตัวเลือก')
-        : 'ไม่พบสินค้า';
+      var emptyText = 'ไม่พบสินค้า';
       grid.innerHTML = '<div class="text-muted small p-3">— ' + emptyText + ' —</div>';
       return;
     }
     grid.innerHTML = list.map(function(p){
       var fid = p.image_drive_file_id || _parseDriveFileId(p.image_url || '');
       var hasImg = !!(fid || p.image_url);
-      var reason = _giftProductPickerReason(p, variantsOnly);
+      var reason = _giftProductPickerReason(p);
       var disabledCls = reason ? ' disabled' : '';
       var priceStr = '฿' + Number(p.price||0).toLocaleString();
       return '<div class="picker-card'+disabledCls+'" data-pick-product="'+escHtml(p.id)+'"' + _giftPickerReasonAttrs(reason) + '>'
@@ -1336,57 +1294,22 @@ function openProductPicker(cb, variantsOnly) {
   _productPickerModal.show();
 }
 
-// Render the rows for the required_products condition builder.
-function _renderProductCondRows() {
-  var box = document.getElementById('grProductsList');
-  if (!_grProductRows.length) { box.innerHTML = '<div class="text-muted small">— ยังไม่ได้เลือกสินค้า —</div>'; return; }
-  box.innerHTML = _grProductRows.map(function(row, idx){
-    var p = _findProduct(row.product_id) || { title:'(สินค้าถูกลบ)', image_drive_file_id:'', image_url:'' };
-    var fid = p.image_drive_file_id || _parseDriveFileId(p.image_url || '');
-    var hasImg = !!(fid || p.image_url);
-    return '<div class="cond-row">'
-      + '<div class="picker-thumb-wrap">'+(hasImg?'<img class="picker-thumb" data-fid="'+escHtml(fid)+'" data-url="'+escHtml(p.image_url||'')+'">':'<i class="bi bi-box picker-thumb-icon"></i>')+'</div>'
-      + '<div class="flex-grow-1"><div class="picker-name">'+escHtml(p.title)+'</div></div>'
-      + '<div class="d-flex align-items-center gap-1"><span class="small text-muted">ขั้นต่ำ</span>'
-      + '<input type="number" class="form-control form-control-sm" style="width:72px" min="1" step="1" value="'+escAttr(row.min_qty === undefined ? '' : row.min_qty)+'" data-cond-qty="'+idx+'"></div>'
-      + '<button type="button" class="btn btn-sm btn-outline-danger" data-cond-rm="'+idx+'"><i class="bi bi-trash"></i></button>'
-      + '</div>';
+function _renderItemCondRows(){
+  var box=document.getElementById('grProductsList');
+  if(!_grItemRows.length){box.innerHTML='<div class="text-muted small">— ยังไม่ได้เลือกสินค้า —</div>';_renderRepeatPreview();return;}
+  var dups=_grDuplicateItemIdx();
+  box.innerHTML=_grItemRows.map(function(r,i){
+    var p=_findProduct(r.product_id)||{title:'(สินค้าถูกลบ)',variants:[],image_url:''};
+    var fid=p.image_drive_file_id||_parseDriveFileId(p.image_url||''),hasImg=!!(fid||p.image_url),combos=_grCombos(p);
+    var select=combos.length?'<select class="form-select form-select-sm mt-1" data-gr-item-row="'+i+'" aria-label="ตัวเลือกสินค้า"><option value=""'+(!r.variant_key?' selected':'')+'>ทุกตัวเลือก</option>'
+      +combos.map(function(c){return '<option value="'+escAttr(c.variant_key)+'"'+(r.variant_key===c.variant_key?' selected':'')+'>'+escHtml(c.label)+'</option>';}).join('')+'</select>':'';
+    return '<div class="cond-row'+(dups[i]?' is-dup':'')+'" style="flex-wrap:wrap;">'
+      +'<div class="picker-thumb-wrap">'+(hasImg?'<img class="picker-thumb" data-fid="'+escAttr(fid)+'" data-url="'+escAttr(p.image_url||'')+'">':'<i class="bi bi-box picker-thumb-icon"></i>')+'</div>'
+      +'<div class="flex-grow-1"><div class="picker-name">'+escHtml(p.title)+(dups[i]?' <span class="text-danger small">(ซ้ำ)</span>':'')+'</div>'+select+'</div>'
+      +'<div class="d-flex align-items-center gap-1"><span class="small text-muted">ขั้นต่ำ</span><input type="number" class="form-control form-control-sm" style="width:72px" min="1" step="1" value="'+escAttr(r.min_qty)+'" data-cond-qty="'+i+'"></div>'
+      +'<button type="button" class="btn btn-sm btn-outline-danger" data-cond-rm="'+i+'" title="ลบ"><i class="bi bi-trash"></i></button></div>';
   }).join('');
-  box.querySelectorAll('img.picker-thumb').forEach(function(img){ _loadAdminImg(img, img.dataset.fid, img.dataset.url); });
-  _renderRepeatPreview();
-}
-
-// Render the rows for the required_variants condition builder.
-function _renderVariantCondRows() {
-  var box = document.getElementById('grVariantsList');
-  if (!_grVariantRows.length) { box.innerHTML = '<div class="text-muted small">— ยังไม่ได้เลือกรุ่น —</div>'; return; }
-  var dupIdx = _grDuplicateVariantIdx();
-  box.innerHTML = _grVariantRows.map(function(row, idx){
-    var p = _findProduct(row.product_id) || { title:'(สินค้าถูกลบ)', variants:[], image_drive_file_id:'', image_url:'' };
-    row.selected_variants = row.selected_variants || {};
-    row.variant_key = _buildVariantKey(row.selected_variants);
-    var isDup = !!dupIdx[idx];
-    var fid = p.image_drive_file_id || _parseDriveFileId(p.image_url || '');
-    var hasImg = !!(fid || p.image_url);
-    var variantSelectsHtml = (p.variants||[]).map(function(group){
-      var opts = (group.options||[]).map(function(o){
-        var sel = (row.selected_variants && row.selected_variants[group.name] === o.label) ? ' selected' : '';
-        return '<option value="'+escHtml(o.label)+'"'+sel+'>'+escHtml(o.label)+'</option>';
-      }).join('');
-      var placeholder = row.selected_variants[group.name] ? '' : '<option value="" selected>— '+escHtml(group.name)+' —</option>';
-      return '<select class="form-select form-select-sm" data-var-group="'+escHtml(group.name)+'" data-var-row="'+idx+'" style="width:auto;min-width:100px">'
-        + placeholder + (opts ? opts : '<option value="">— '+escHtml(group.name)+' —</option>') + '</select>';
-    }).join(' ');
-    return '<div class="cond-row' + (isDup ? ' is-dup' : '') + '" style="flex-wrap:wrap">'
-      + '<div class="picker-thumb-wrap">'+(hasImg?'<img class="picker-thumb" data-fid="'+escHtml(fid)+'" data-url="'+escHtml(p.image_url||'')+'">':'<i class="bi bi-box picker-thumb-icon"></i>')+'</div>'
-      + '<div class="flex-grow-1"><div class="picker-name">'+escHtml(p.title)+(isDup?' <span class="badge bg-danger-subtle text-danger-emphasis">ซ้ำ</span>':'')+'</div>'
-      + '<div class="d-flex flex-wrap gap-1 mt-1">'+variantSelectsHtml+'</div></div>'
-      + '<div class="d-flex align-items-center gap-1"><span class="small text-muted">ขั้นต่ำ</span>'
-      + '<input type="number" class="form-control form-control-sm" style="width:72px" min="1" step="1" value="'+escAttr(row.min_qty === undefined ? '' : row.min_qty)+'" data-vcond-qty="'+idx+'"></div>'
-      + '<button type="button" class="btn btn-sm btn-outline-danger" data-vcond-rm="'+idx+'"><i class="bi bi-trash"></i></button>'
-      + '</div>';
-  }).join('');
-  box.querySelectorAll('img.picker-thumb').forEach(function(img){ _loadAdminImg(img, img.dataset.fid, img.dataset.url); });
+  box.querySelectorAll('img.picker-thumb').forEach(function(img){_loadAdminImg(img,img.dataset.fid,img.dataset.url);});
   _renderRepeatPreview();
 }
 
@@ -1403,11 +1326,9 @@ function _resetRuleForm(){
   document.getElementById('grEnabled').checked = true;
   document.getElementById('grRepeat').checked = false;
   document.getElementById('grMatchAll').checked = true;
-  _grProductRows = [];
-  _grVariantRows = [];
+  _grItemRows = [];
   _renderSelectedGift();
-  _renderProductCondRows();
-  _renderVariantCondRows();
+  _renderItemCondRows();
 }
 
 function openAddRule(){
@@ -1429,39 +1350,18 @@ function openEditRule(id){
   document.getElementById('grName').value = r.name;
   document.getElementById('grDesc').value = r.description||'';
   document.getElementById('grQty').value = r.gift_qty;
-  document.getElementById('grType').value = r.condition_type;
+  document.getElementById('grType').value = r.condition_type === 'min_subtotal' ? 'min_subtotal' : 'required_items';
   var cj = r.condition_json || {};
   document.getElementById('grMinSubtotal').value = cj.min_subtotal || '';
   document.getElementById(cj.match_mode === 'any' ? 'grMatchAny' : 'grMatchAll').checked = true;
-  // Hydrate visual builder rows from existing condition_json.
-  if (cj.required_products && Array.isArray(cj.required_products)) {
-    _grProductRows = cj.required_products.map(function(rp){
-      return { product_id: String(rp.product_id||''), min_qty: rp.min_qty === undefined ? '' : Number(rp.min_qty) };
-    });
-  }
-  if (cj.required_variants && Array.isArray(cj.required_variants)) {
-    _grVariantRows = cj.required_variants.map(function(rv){
-      var sel = {};
-      String(rv.variant_key||'').split('|').forEach(function(seg){
-        var eq = seg.indexOf('='); if (eq < 0) return;
-        sel[seg.slice(0, eq)] = seg.slice(eq+1);
-      });
-      return {
-        product_id: String(rv.product_id||''),
-        selected_variants: sel,
-        variant_key: String(rv.variant_key||''),
-        min_qty: rv.min_qty === undefined ? '' : Number(rv.min_qty)
-      };
-    });
-  }
+  if (r.condition_type !== 'min_subtotal') _grItemRows = _grToItems(r.condition_type, cj);
   document.getElementById('grStart').value = _toLocalInput(r.starts_at);
   document.getElementById('grEnd').value   = _toLocalInput(r.ends_at);
   document.getElementById('grPriority').value = r.priority || 0;
   document.getElementById('grEnabled').checked = !!r.enabled;
   document.getElementById('grRepeat').checked = (r.repeat_mode === 'per_threshold');
   _renderSelectedGift();
-  _renderProductCondRows();
-  _renderVariantCondRows();
+  _renderItemCondRows();
   condTypeChanged();
   _ruleModal.show();
 }
@@ -1483,31 +1383,20 @@ function saveRule(){
     var minSubtotal = Number(document.getElementById('grMinSubtotal').value);
     if (!Number.isFinite(minSubtotal) || minSubtotal <= 0) { _giftSetFormError(errEl, 'ยอดขั้นต่ำต้องเป็นตัวเลขมากกว่า 0'); return; }
     cj = { min_subtotal: minSubtotal, calculation_base: 'after_discount_before_shipping' };
-  } else if (t === 'required_products') {
-    if (!_grProductRows.length) { errEl.textContent = 'กรุณาเลือกสินค้าอย่างน้อย 1 รายการ'; errEl.classList.remove('d-none'); return; }
-    var pSeen = {};
-    for (var pi = 0; pi < _grProductRows.length; pi++) {
-      var ppid = String(_grProductRows[pi].product_id || '');
-      if (!_findProduct(ppid)) { _giftSetFormError(errEl, 'มีสินค้าที่อ้างอิงซึ่งไม่มีอยู่ในระบบ'); return; }
-      if (!_giftIsPositiveInteger(_grProductRows[pi].min_qty)) { _giftSetFormError(errEl, 'จำนวนขั้นต่ำของสินค้าต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป'); return; }
-      if (pSeen[ppid]) { errEl.textContent = 'มีสินค้าซ้ำกันในเงื่อนไข กรุณาแก้ไข'; errEl.classList.remove('d-none'); return; }
-      pSeen[ppid] = true;
+  } else if(t==='required_items'){
+    if(!_grItemRows.length){_giftSetFormError(errEl,'กรุณาเลือกสินค้าอย่างน้อย 1 รายการ');return;}
+    if(Object.keys(_grDuplicateItemIdx()).length){_giftSetFormError(errEl,'มีสินค้าซ้ำกันในเงื่อนไข กรุณาลบรายการที่ซ้ำ');return;}
+    for(var i=0;i<_grItemRows.length;i++){
+      var r=_grItemRows[i],product=_findProduct(r.product_id);
+      if(!product){_giftSetFormError(errEl,'มีสินค้าที่อ้างอิงซึ่งไม่มีอยู่ในระบบ');return;}
+      if(r.variant_key&&!_grCombos(product).some(function(c){return c.variant_key===r.variant_key;})){
+        _giftSetFormError(errEl,'ตัวเลือกสินค้าที่เลือกไม่มีอยู่ในระบบ');return;
+      }
+      if(!_giftIsPositiveInteger(r.min_qty)){_giftSetFormError(errEl,'จำนวนขั้นต่ำของสินค้าต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป');return;}
     }
-    cj = { match_mode: _grMatchMode(), required_products: _grProductRows.map(function(r){ return { product_id: r.product_id, min_qty: Number(r.min_qty) }; }) };
-  } else if (t === 'required_variants') {
-    if (!_grVariantRows.length) { errEl.textContent = 'กรุณาเลือกรุ่น/ตัวเลือกอย่างน้อย 1 รายการ'; errEl.classList.remove('d-none'); return; }
-    var vSeen = {};
-    for (var vi2 = 0; vi2 < _grVariantRows.length; vi2++) {
-      var variantError = _giftValidateVariantRow(_grVariantRows[vi2]);
-      if (variantError) { _giftSetFormError(errEl, variantError); return; }
-      if (!_giftIsPositiveInteger(_grVariantRows[vi2].min_qty)) { _giftSetFormError(errEl, 'จำนวนขั้นต่ำของตัวเลือกสินค้าต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป'); return; }
-      var vk2 = String(_grVariantRows[vi2].product_id || '') + '|' + _buildVariantKey(_grVariantRows[vi2].selected_variants || {});
-      if (vSeen[vk2]) { errEl.textContent = 'มีรุ่น/ตัวเลือกซ้ำกันในเงื่อนไข กรุณาแก้ไข'; errEl.classList.remove('d-none'); return; }
-      vSeen[vk2] = true;
-    }
-    cj = { match_mode: _grMatchMode(), required_variants: _grVariantRows.map(function(r){
-      return { product_id: r.product_id, variant_key: _buildVariantKey(r.selected_variants), min_qty: Number(r.min_qty) };
-    }) };
+    cj={match_mode:_grMatchMode(),required_items:_grItemRows.map(function(r){
+      return {product_id:String(r.product_id),variant_key:String(r.variant_key||''),min_qty:Number(r.min_qty)};
+    })};
   }
   var startVal = document.getElementById('grStart').value;
   var endVal = document.getElementById('grEnd').value;
@@ -1721,27 +1610,13 @@ document.addEventListener('DOMContentLoaded', function(){
   document.getElementById('btnAddProductCond').addEventListener('click', function(){
     openProductPicker(function(prod){
       // Don't duplicate the same product. Bump qty instead.
-      var existing = _grProductRows.filter(function(r){ return r.product_id === prod.id; })[0];
+      var existing = _grItemRows.filter(function(r){ return String(r.product_id) === String(prod.id) && !r.variant_key; })[0];
       if (existing) existing.min_qty = Number(existing.min_qty||1) + 1;
-      else _grProductRows.push({ product_id: prod.id, min_qty: 1 });
-      _renderProductCondRows();
+      else _grItemRows.push({ product_id: String(prod.id), variant_key:'', min_qty: 1 });
+      _renderItemCondRows();
       _productPickerModal.hide();
     });
   });
-  document.getElementById('btnAddVariantCond').addEventListener('click', function(){
-    openProductPicker(function(prod){
-      var selected = _withDefaultVariantSelections(prod, {});
-      _grVariantRows.push({
-        product_id: prod.id,
-        selected_variants: selected,
-        variant_key: _buildVariantKey(selected),
-        min_qty: 1
-      });
-      _renderVariantCondRows();
-      _productPickerModal.hide();
-    }, true);
-  });
-
   // Image upload
   document.getElementById('giModeUrl').addEventListener('change', function(){
     _setGiftImageMode('url');
@@ -1924,15 +1799,9 @@ document.addEventListener('DOMContentLoaded', function(){
       var prod = _findProduct(t.dataset.pickProduct);
       if (prod && _productPickerCb) { _productPickerCb(prod); _productPickerCb = null; }
     }
-    // Remove a required-product row
     if ((t = e.target.closest('[data-cond-rm]'))) {
-      _grProductRows.splice(Number(t.dataset.condRm), 1);
-      _renderProductCondRows();
-    }
-    // Remove a required-variant row
-    if ((t = e.target.closest('[data-vcond-rm]'))) {
-      _grVariantRows.splice(Number(t.dataset.vcondRm), 1);
-      _renderVariantCondRows();
+      _grItemRows.splice(Number(t.dataset.condRm),1);
+      _renderItemCondRows();
     }
   });
 
@@ -1940,28 +1809,16 @@ document.addEventListener('DOMContentLoaded', function(){
   document.addEventListener('input', function(e){
     var t;
     if ((t = e.target.closest('[data-cond-qty]'))) {
-      var idx = Number(t.dataset.condQty);
-      if (_grProductRows[idx]) _grProductRows[idx].min_qty = t.value === '' ? '' : Number(t.value);
-      _renderRepeatPreview();
-    }
-    if ((t = e.target.closest('[data-vcond-qty]'))) {
-      var vi = Number(t.dataset.vcondQty);
-      if (_grVariantRows[vi]) _grVariantRows[vi].min_qty = t.value === '' ? '' : Number(t.value);
+      var i=Number(t.dataset.condQty);
+      if(_grItemRows[i])_grItemRows[i].min_qty=t.value===''?'':Number(t.value);
       _renderRepeatPreview();
     }
   });
   document.addEventListener('change', function(e){
     var t;
-    if ((t = e.target.closest('[data-var-row]'))) {
-      var ri = Number(t.dataset.varRow);
-      var grp = t.dataset.varGroup;
-      if (_grVariantRows[ri]) {
-        _grVariantRows[ri].selected_variants = _grVariantRows[ri].selected_variants || {};
-        if (t.value) _grVariantRows[ri].selected_variants[grp] = t.value;
-        else delete _grVariantRows[ri].selected_variants[grp];
-        _grVariantRows[ri].variant_key = _buildVariantKey(_grVariantRows[ri].selected_variants);
-        _renderRepeatPreview();
-      }
+    if ((t = e.target.closest('[data-gr-item-row]'))) {
+      var i=Number(t.dataset.grItemRow);
+      if(_grItemRows[i]){_grItemRows[i].variant_key=t.value;_renderItemCondRows();}
     }
   });
 

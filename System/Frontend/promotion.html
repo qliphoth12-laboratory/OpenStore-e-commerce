@@ -356,8 +356,7 @@
                 <label class="form-label fw-semibold">ประเภทเงื่อนไข *</label>
                 <select class="form-select" id="pmCondType">
                   <option value="min_subtotal">ซื้อครบยอดที่กำหนด</option>
-                  <option value="required_products">ซื้อสินค้าที่กำหนด</option>
-                  <option value="required_variants">ซื้อตัวเลือกสินค้าที่กำหนด</option>
+                  <option value="required_items">ซื้อสินค้าที่กำหนด</option>
                 </select>
               </div>
               <div class="col-md-6 pm-cond-matchmode d-none" id="pmMatchModeWrap">
@@ -381,16 +380,10 @@
                 </label>
                 <div id="pmProdCondList"><div class="text-muted small">— ยังไม่ได้เลือกสินค้า —</div></div>
               </div>
-              <div class="col-12 pm-cond-variants d-none" id="pmCondVariants">
-                <label class="form-label d-flex justify-content-between align-items-center gap-2">
-                  <span>ตัวเลือกสินค้าที่ต้องซื้อ</span>
-                  <button type="button" class="btn btn-outline-dark btn-sm pill" id="btnPmAddVarCond"><i class="bi bi-plus-lg me-1"></i>เพิ่มตัวเลือก</button>
-                </label>
-                <div id="pmVarCondList"><div class="text-muted small">— ยังไม่ได้เลือกตัวเลือกสินค้า —</div></div>
-              </div>
             </div>
           </div>
 
+          <div class="col-12 d-none" id="pmValidationWarnings"></div>
           <div class="col-12" id="pmTargetSection">
             <label class="form-label fw-semibold" id="pmTargetLabel">สินค้าที่ได้รับส่วนลด *</label>
             <div class="d-flex gap-3 flex-wrap">
@@ -399,12 +392,8 @@
                 <label class="form-check-label" for="pmTargetAll">ทั้งร้าน</label>
               </div>
               <div class="form-check">
-                <input class="form-check-input" type="radio" name="pmTarget" id="pmTargetProduct" value="product">
+                <input class="form-check-input" type="radio" name="pmTarget" id="pmTargetProduct" value="items">
                 <label class="form-check-label" for="pmTargetProduct">เลือกสินค้า</label>
-              </div>
-              <div class="form-check">
-                <input class="form-check-input" type="radio" name="pmTarget" id="pmTargetVariant" value="variant">
-                <label class="form-check-label" for="pmTargetVariant">เลือกตัวเลือกสินค้า</label>
               </div>
             </div>
             <input type="search" class="form-control mt-2 d-none" id="pmPickerSearch" placeholder="ค้นหาชื่อสินค้า…">
@@ -458,7 +447,7 @@
   </div>
 </div>
 
-<!-- Condition Product Picker Modal (shared by required_products & required_variants) -->
+<!-- Condition Product Picker Modal -->
 <div class="modal fade" id="pmCondPickerModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
@@ -781,11 +770,10 @@ var _pgPage = 1, _pgSize = 20, _pgTotal = 0, _pgLoading = false, _firstLoad = tr
 var _searchDebounce = null;
 var _productsLoaded = false;
 // Conditional-promotion builder state (mirrors gift.html rule builder).
-var _pmCondProdRows = []; // [{ product_id, min_qty }]
-var _pmCondVarRows  = []; // [{ product_id, variant_key, selected_variants:{...}, min_qty }]
+var _pmCondRows = []; // [{product_id, variant_key, min_qty}]
 var _pmCondPickerCb = null;
 var _pmCondPickerModal = null;
-var _pmTargetSelection = []; // [{product_id}] or [{product_id, variant_key}] — source of truth for target picker
+var _pmTargetSelection = []; // [{product_id, variant_key}]
 
 function _beginPromoOp(id) {
   var token = ++_promoOpSeq;
@@ -818,53 +806,43 @@ function statusBadge(s){
   return '<span class="admin-status ' + s + '">' + (map[s] || s) + '</span>';
 }
 
-/* ---------- Target summary ---------- */
-function summarizeTarget(promo){
-  if (promo.discount_scope === 'order_total') return '<span class="admin-tag target-tag">ลดท้ายบิล</span>';
-  if (promo.target_type === 'all') return '<span class="admin-tag target-tag">ทั้งร้าน</span>';
-  var arr = Array.isArray(promo.target) ? promo.target : [];
-  if (!arr.length) return '<span class="admin-muted-dash">—</span>';
-  var prodMap = {}; _productsCache.forEach(function(p){ prodMap[p.id] = p; });
-  if (promo.target_type === 'product') {
-    return arr.slice(0, 3).map(function(t){
-      var prod = prodMap[t.product_id];
-      return '<span class="admin-tag target-tag">' + escHtml(prod ? prod.title : t.product_id) + '</span>';
-    }).join('') + (arr.length > 3 ? ' <span class="admin-sub-text">+' + (arr.length-3) + '</span>' : '');
-  }
-  // variant
-  return arr.slice(0, 3).map(function(t){
-    var prod = prodMap[t.product_id];
-    return '<span class="admin-tag target-tag">' + escHtml((prod ? prod.title : t.product_id) + ' / ' + (t.variant_key || '')) + '</span>';
-  }).join('') + (arr.length > 3 ? ' <span class="admin-sub-text">+' + (arr.length-3) + '</span>' : '');
+/* ---------- Item labels and legacy load conversion ---------- */
+function _pmToItems(type, entries){
+  if (type === 'all' || type === 'min_subtotal') return [];
+  return (Array.isArray(entries) ? entries : []).map(function(r){
+    return {product_id:String(r.product_id||''), variant_key:(type === 'product' || type === 'required_products') ? '' : String(r.variant_key||''), min_qty:r.min_qty};
+  });
 }
-
-/* ---------- Condition summary (conditional-tab table column) ---------- */
-function summarizeCondition(promo){
-  var ct = promo.condition_type;
-  var cj = promo.condition_json || {};
-  if (ct === 'min_subtotal') {
-    return '<span class="admin-tag cond-tag">ยอดซื้อขั้นต่ำ ' + fmtMoney(Number(cj.min_subtotal||0)) + '</span>';
-  }
-  var mmBadge = (cj.match_mode === 'any') ? ' <span class="admin-sub-text">(อย่างใดอย่างหนึ่ง)</span>' : '';
-  if (ct === 'required_products') {
-    var rp = Array.isArray(cj.required_products) ? cj.required_products : [];
-    if (!rp.length) return '<span class="admin-muted-dash">—</span>';
-    var prodMap2 = {}; _productsCache.forEach(function(p){ prodMap2[p.id] = p; });
-    return rp.slice(0, 3).map(function(r){
-      var prod = prodMap2[r.product_id];
-      return '<span class="admin-tag cond-tag">' + escHtml(prod ? prod.title : r.product_id) + ' ×' + (Number(r.min_qty)||1) + '</span>';
-    }).join('') + (rp.length > 3 ? ' <span class="admin-sub-text">+' + (rp.length-3) + '</span>' : '') + mmBadge;
-  }
-  if (ct === 'required_variants') {
-    var rv = Array.isArray(cj.required_variants) ? cj.required_variants : [];
-    if (!rv.length) return '<span class="admin-muted-dash">—</span>';
-    var prodMap3 = {}; _productsCache.forEach(function(p){ prodMap3[p.id] = p; });
-    return rv.slice(0, 3).map(function(r){
-      var prod = prodMap3[r.product_id];
-      return '<span class="admin-tag cond-tag">' + escHtml((prod ? prod.title : r.product_id) + ' / ' + (r.variant_key || '')) + ' ×' + (Number(r.min_qty)||1) + '</span>';
-    }).join('') + (rv.length > 3 ? ' <span class="admin-sub-text">+' + (rv.length-3) + '</span>' : '') + mmBadge;
-  }
-  return '<span class="admin-muted-dash">—</span>';
+function _pmItemLabel(item){
+  var p = _pmProdById(item.product_id), title = p ? p.title : String(item.product_id);
+  if (!item.variant_key) return title;
+  var c = p && enumerateCombos(p).filter(function(x){ return x.variant_key === item.variant_key; })[0];
+  var label = c ? Object.keys(c.sel).map(function(g){ return c.sel[g]; }).join(' / ')
+    : String(item.variant_key).split('|').every(function(x){ return x.indexOf('=') >= 0; })
+      ? String(item.variant_key).split('|').map(function(x){ return x.slice(x.indexOf('=')+1); }).join(' / ')
+      : 'ตัวเลือกไม่พร้อมใช้งาน';
+  return title + ' · ' + label;
+}
+function _pmWarningHtml(p){
+  var a = Array.isArray(p.validation_warnings) ? p.validation_warnings : [];
+  return a.length ? '<div class="text-warning small mt-1">' + a.map(escHtml).join('<br>') + '</div>' : '';
+}
+function summarizeTarget(p){
+  if (p.discount_scope === 'order_total') return '<span class="admin-tag target-tag">ลดท้ายบิล</span>';
+  if (p.target_type === 'all') return '<span class="admin-tag target-tag">ทั้งร้าน</span>';
+  var a = _pmToItems(p.target_type,p.target);
+  if (!a.length) return '<span class="admin-muted-dash">—</span>';
+  return a.slice(0,3).map(function(x){ return '<span class="admin-tag target-tag">' + escHtml(_pmItemLabel(x)) + '</span>'; }).join('')
+    + (a.length>3 ? ' <span class="admin-sub-text">+'+(a.length-3)+'</span>' : '');
+}
+function summarizeCondition(p){
+  var t=p.condition_type,c=p.condition_json||{};
+  if(t==='min_subtotal') return '<span class="admin-tag cond-tag">ยอดซื้อขั้นต่ำ '+fmtMoney(Number(c.min_subtotal||0))+'</span>';
+  var a=_pmToItems(t,c[t==='required_products'?'required_products':t==='required_variants'?'required_variants':'required_items']);
+  if(!a.length) return '<span class="admin-muted-dash">—</span>';
+  return a.slice(0,3).map(function(x){ return '<span class="admin-tag cond-tag">'+escHtml(_pmItemLabel(x))+' ×'+(Number(x.min_qty)||1)+'</span>'; }).join('')
+    +(a.length>3?' <span class="admin-sub-text">+'+(a.length-3)+'</span>':'')
+    +(c.match_mode==='any'?' <span class="admin-sub-text">(อย่างใดอย่างหนึ่ง)</span>':'');
 }
 
 /* ---------- Render table (renders _promosCache, which is current page only) ---------- */
@@ -938,8 +916,8 @@ function renderTable(){
     html += '<tr>'
       + '<td><div class="admin-main-text">' + escHtml(p.name) + '</div>' + (p.description ? '<div class="admin-sub-text">' + escHtml(p.description) + '</div>' : '') + '</td>'
       + '<td>' + escHtml(discountStr) + '</td>'
-      + (isCond ? '<td class="admin-cell-center"><div class="admin-tag-wrap">' + summarizeCondition(p) + '</div></td>' : '')
-      + '<td class="admin-cell-center"><div class="admin-tag-wrap">' + summarizeTarget(p) + '</div></td>'
+      + (isCond ? '<td class="admin-cell-center"><div class="admin-tag-wrap">' + summarizeCondition(p) + '</div>' + _pmWarningHtml(p) + '</td>' : '')
+      + '<td class="admin-cell-center"><div class="admin-tag-wrap">' + summarizeTarget(p) + '</div>' + (!isCond ? _pmWarningHtml(p) : '') + '</td>'
       + '<td><div class="admin-sub-text">เริ่ม ' + (p.starts_at ? escHtml(fmtDateTime(p.starts_at)) : 'ทันที') + '</div><div class="admin-sub-text">' + (p.no_end_date ? 'ไม่มีวันสิ้นสุด' : ('สิ้นสุด ' + escHtml(fmtDateTime(p.ends_at)))) + '</div></td>'
       + '<td class="admin-cell-center">' + statusBadge(p.status) + '</td>'
       + '<td class="text-end"><div class="admin-actions">'
@@ -1065,114 +1043,52 @@ function _pmRefreshPickerPrices(){
 }
 
 function renderPicker(targetType, selected){
-  var box = document.getElementById('pmPicker');
-  var searchBox = document.getElementById('pmPickerSearch');
-  _pmTargetSelection = (selected || []).slice();
-  if (targetType === 'all') {
-    box.style.display = 'none'; box.innerHTML = '';
-    if (searchBox) { searchBox.classList.add('d-none'); searchBox.value = ''; }
-    return;
+  var box=document.getElementById('pmPicker'), search=document.getElementById('pmPickerSearch');
+  _pmTargetSelection=(selected||[]).slice();
+  if(targetType==='all'){box.style.display='none';box.innerHTML='';if(search){search.classList.add('d-none');search.value='';}return;}
+  box.style.display='';if(search)search.classList.remove('d-none');
+  function chosen(pid,vk){return _pmTargetSelection.some(function(x){return String(x.product_id)===String(pid)&&String(x.variant_key||'')===vk;});}
+  function draw(filter){
+    var f=String(filter||'').toLowerCase();
+    var list=_productsCache.filter(function(p){return !f||String(p.title||'').toLowerCase().indexOf(f)>=0;});
+    box.className='mt-2 pm-picker-scroll';
+    if(!list.length){box.innerHTML='<div class="text-muted small p-2">ไม่พบสินค้า</div>';return;}
+    box.innerHTML=list.map(function(p){
+      var fid=p.image_drive_file_id||_parseDriveFileId(p.image_url||''),hasImg=!!(fid||p.image_url);
+      var combos=enumerateCombos(p),reason=_pmProductPickerReason(p);
+      var chips=[{variant_key:'',label:combos.length?'ทุกตัวเลือก':'เลือกสินค้านี้',basePrice:combos.length?deriveVariantMinPrice(p):Number(p.price||0)}]
+        .concat(combos.map(function(c){return {variant_key:c.variant_key,label:Object.keys(c.sel).map(function(g){return c.sel[g];}).join(' / '),basePrice:c.basePrice};}));
+      return '<div class="cond-row" style="flex-wrap:wrap;align-items:flex-start;">'
+        +'<div class="picker-thumb-wrap">'+(hasImg?'<img class="picker-thumb" data-fid="'+escAttr(fid)+'" data-url="'+escAttr(p.image_url||'')+'">':'<i class="bi bi-box picker-thumb-icon"></i>')+'</div>'
+        +'<div class="flex-grow-1"><div class="picker-name">'+escHtml(p.title||'—')+'</div>'
+        +_pmPickerPriceHtml(combos.length?deriveVariantMinPrice(p):p.price,'picker-meta','div')
+        +'<div class="d-flex flex-wrap gap-1 mt-1">'+chips.map(function(c){
+          var sel=chosen(p.id,c.variant_key),blocked=!!reason&&!sel;
+          return '<span class="pm-variant-chip'+(sel?' selected':'')+(blocked?' disabled':'')+'" role="checkbox" tabindex="0" aria-checked="'+(sel?'true':'false')+'" data-pm-target-pid="'+escAttr(p.id)+'" data-pm-target-vk="'+escAttr(c.variant_key)+'"'+_pmPickerReasonAttrs(reason,blocked)+'><span>'+escHtml(c.label)+'</span>'+_pmPickerPriceHtml(c.basePrice,'pm-variant-price','span')+'</span>';
+        }).join('')+'</div></div></div>';
+    }).join('');
+    box.querySelectorAll('img.picker-thumb').forEach(function(img){_loadAdminImg(img,img.dataset.fid,img.dataset.url);});
+    _initPmPickerTooltips(box);
   }
-  box.style.display = '';
-  if (searchBox) searchBox.classList.remove('d-none');
-  function _isSelected(pid, vk){
-    return _pmTargetSelection.some(function(t){ return String(t.product_id) === String(pid) && String(t.variant_key||'') === String(vk||''); });
-  }
-  function _render(filter){
-    var f = String(filter||'').toLowerCase();
-    if (!_productsCache.length) { box.className = 'mt-2'; box.innerHTML = '<div class="text-muted small p-2">ยังไม่มีสินค้า</div>'; return; }
-    var list = _productsCache.filter(function(p){
-      if (targetType === 'variant' && !_pmHasSelectableVariants(p)) return false;
-      return !f || String(p.title||'').toLowerCase().indexOf(f) >= 0;
-    });
-    if (!list.length) {
-      box.className = 'mt-2';
-      box.innerHTML = '<div class="text-muted small p-2">'
-        + (targetType === 'variant'
-          ? (f ? 'ไม่พบสินค้าที่มีตัวเลือก' : 'ยังไม่มีสินค้าที่มีตัวเลือก')
-          : 'ไม่พบสินค้า')
-        + '</div>';
-      return;
-    }
-    if (targetType === 'product') {
-      box.className = 'mt-2 picker-grid';
-      box.innerHTML = list.map(function(p){
-        var fid = p.image_drive_file_id || _parseDriveFileId(p.image_url || '');
-        var hasImg = !!(fid || p.image_url);
-        var isSel = _isSelected(p.id, '');
-        var sel = isSel ? ' selected' : '';
-        var reason = _pmProductPickerReason(p, false);
-        var blocked = !!reason && !isSel;
-        var disabledCls = blocked ? ' disabled' : '';
-        var aria = reason ? _pmPickerReasonAttrs(reason, blocked) : (' aria-label="เลือกสินค้า ' + escAttr(p.title||'') + '"');
-        return '<div class="picker-card' + sel + disabledCls + '" role="checkbox" tabindex="0" aria-checked="' + (isSel ? 'true' : 'false') + '" data-pm-target-pid="' + escAttr(p.id) + '"' + aria + '>'
-          + '<span class="picker-selected-mark"><i class="bi bi-check-lg"></i>เลือกแล้ว</span>'
-          + '<div class="picker-thumb-wrap">' + (hasImg ? '<img class="picker-thumb" data-fid="' + escAttr(fid) + '" data-url="' + escAttr(p.image_url||'') + '">' : '<i class="bi bi-box picker-thumb-icon"></i>') + '</div>'
-          + '<div class="picker-name">' + escHtml(p.title||'—') + '</div>'
-          + _pmPickerPriceHtml(p.price, 'picker-meta', 'div')
-          + '</div>';
-      }).join('');
-      box.querySelectorAll('img.picker-thumb').forEach(function(img){ _loadAdminImg(img, img.dataset.fid, img.dataset.url); });
-      _initPmPickerTooltips(box);
-    } else {
-      // variant: one product header (thumbnail + title) + a wrapped row of toggle-chips, one per combo.
-      box.className = 'mt-2 pm-picker-scroll';
-      var html = '';
-      list.forEach(function(p){
-        var fid = p.image_drive_file_id || _parseDriveFileId(p.image_url || '');
-        var hasImg = !!(fid || p.image_url);
-        var combos = enumerateCombos(p);
-        var productReason = _pmProductPickerReason(p, true);
-        var hasSelectedCombo = combos.some(function(c){ return _isSelected(p.id, c.variant_key); });
-        var rowBlocked = !!productReason && !hasSelectedCombo;
-        html += '<div class="cond-row' + (rowBlocked ? ' picker-disabled' : '') + '" style="flex-wrap:wrap; align-items:flex-start;">'
-          + '<div class="picker-thumb-wrap">' + (hasImg ? '<img class="picker-thumb" data-fid="' + escAttr(fid) + '" data-url="' + escAttr(p.image_url||'') + '">' : '<i class="bi bi-box picker-thumb-icon"></i>') + '</div>'
-          + '<div class="flex-grow-1">'
-          + '<div class="picker-name">' + escHtml(p.title) + '</div>';
-        if (!combos.length) {
-          html += '<div class="text-muted small mt-1">(ไม่มีตัวเลือกสินค้า)</div>';
-        } else {
-          html += '<div class="d-flex flex-wrap gap-1 mt-1">' + combos.map(function(c){
-            var vk = c.variant_key;
-            var isSel = _isSelected(p.id, vk);
-            var sel = isSel ? ' selected' : '';
-            var blocked = !!productReason && !isSel;
-            var disabledCls = blocked ? ' disabled' : '';
-            var labelTxt = Object.keys(c.sel).map(function(g){ return c.sel[g]; }).join(' / ');
-            return '<span class="pm-variant-chip' + sel + disabledCls + '" role="checkbox" tabindex="0" aria-checked="' + (isSel ? 'true' : 'false') + '" data-pm-target-pid="' + escAttr(p.id) + '" data-pm-target-vk="' + escAttr(vk) + '"' + _pmPickerReasonAttrs(productReason, blocked) + '><span>' + escHtml(labelTxt) + '</span>' + _pmPickerPriceHtml(c.basePrice, 'pm-variant-price', 'span') + '</span>';
-          }).join('') + '</div>';
-        }
-        html += '</div></div>';
-      });
-      box.innerHTML = html;
-      box.querySelectorAll('img.picker-thumb').forEach(function(img){ _loadAdminImg(img, img.dataset.fid, img.dataset.url); });
-      _initPmPickerTooltips(box);
-    }
-  }
-  _render('');
-  if (searchBox) { searchBox.value = ''; searchBox.oninput = function(){ _render(searchBox.value); }; }
+  draw('');if(search){search.value='';search.oninput=function(){draw(search.value);};}
 }
-
-function _pmToggleTargetSelection(pid, vk){
-  var idx = _pmTargetSelection.findIndex(function(t){ return String(t.product_id) === String(pid) && String(t.variant_key||'') === String(vk||''); });
-  if (idx >= 0) _pmTargetSelection.splice(idx, 1);
-  else _pmTargetSelection.push(vk ? { product_id: String(pid), variant_key: String(vk) } : { product_id: String(pid) });
+function _pmToggleTargetSelection(pid,vk){
+  var i=_pmTargetSelection.findIndex(function(x){return String(x.product_id)===String(pid)&&String(x.variant_key||'')===String(vk);});
+  if(i>=0)_pmTargetSelection.splice(i,1);
+  else{
+    _pmTargetSelection=_pmTargetSelection.filter(function(x){return String(x.product_id)!==String(pid)||(!!vk&&!!x.variant_key);});
+    _pmTargetSelection.push({product_id:String(pid),variant_key:String(vk)});
+  }
 }
-
 function _pmToggleTargetElement(el){
-  if (!el || el.getAttribute('data-pm-picker-disabled') === '1') return;
-  var pid = el.getAttribute('data-pm-target-pid');
-  var vk = el.getAttribute('data-pm-target-vk') || '';
-  var wasSelected = el.classList.contains('selected');
-  var reason = _pmProductPickerReason(_pmProdById(pid), !!vk);
-  if (reason && !wasSelected) return;
-  _pmToggleTargetSelection(pid, vk);
-  var isSelected = el.classList.toggle('selected');
-  el.setAttribute('aria-checked', isSelected ? 'true' : 'false');
-  if (reason && wasSelected) {
-    var targetInput = document.querySelector('input[name="pmTarget"]:checked');
-    renderPicker(targetInput ? targetInput.value : (vk ? 'variant' : 'product'), _pmTargetSelection);
-  }
+  if(!el||el.getAttribute('data-pm-picker-disabled')==='1')return;
+  var pid=el.getAttribute('data-pm-target-pid'),vk=el.getAttribute('data-pm-target-vk')||'';
+  var reason=_pmProductPickerReason(_pmProdById(pid));
+  if(reason&&!el.classList.contains('selected'))return;
+  _pmToggleTargetSelection(pid,vk);
+  var f=document.getElementById('pmPickerSearch').value;
+  renderPicker('items',_pmTargetSelection);
+  var search=document.getElementById('pmPickerSearch');search.value=f;if(f)search.oninput();
   updatePreview();
 }
 
@@ -1185,8 +1101,7 @@ function enumerateCombos(product){
     return { sel: sel, basePrice: computeVariantUnitPrice(product, sel), variant_key: _buildVariantKey(sel) };
   });
 }
-function _pmHasSelectableVariants(product) { return enumerateCombos(product).length > 0; }
-function _pmProductPickerReason(product, variantsOnly) {
+function _pmProductPickerReason(product) {
   if (!product) return 'ไม่พบข้อมูลสินค้า';
   var status = String(product.sale_status || '').toLowerCase();
   if (!status && product.sale_mode === 'disabled') status = 'disabled';
@@ -1200,7 +1115,6 @@ function _pmProductPickerReason(product, variantsOnly) {
     if (!Array.isArray(product.allowed_shipping_ids) || !product.allowed_shipping_ids.length) return 'สินค้านี้ยังไม่ได้กำหนดวิธีจัดส่ง';
     return 'วิธีจัดส่งของสินค้านี้ยังไม่เปิดใช้งาน';
   }
-  if (variantsOnly && !_pmHasSelectableVariants(product)) return 'สินค้านี้ไม่มีรุ่น/ตัวเลือกให้เลือก';
   return '';
 }
 function _pmPickerReasonAttrs(reason, disabled) {
@@ -1232,7 +1146,7 @@ function _pmMatchMode(){
   return (el && el.value === 'any') ? 'any' : 'all';
 }
 // Discount scope. Only meaningful for conditional promos; 'item' otherwise. Order-total is
-// deducted once from the whole-order subtotal and ignores product/variant targeting.
+// deducted once from the whole-order subtotal and ignores item targeting.
 function _pmScope(){
   if (_pmMode() !== 'conditional') return 'item';
   var el = document.querySelector('input[name=pmDiscScope]:checked');
@@ -1241,31 +1155,11 @@ function _pmScope(){
 function _pmProdById(id){
   return _productsCache.filter(function(p){ return String(p.id) === String(id); })[0] || null;
 }
-// Default first-option-per-group selection for a variant condition row.
-function _withDefaultVarSel(product, sel){
-  var out = {};
-  (product && product.variants || []).forEach(function(g){
-    var name = String(g.name || '');
-    var opts = g.options || [];
-    out[name] = (sel && sel[name] != null) ? String(sel[name]) : (opts.length ? String(opts[0].label || '') : '');
-  });
-  return out;
-}
-function _pmDupProdIdx(){
-  var seen = {}, dups = {};
-  _pmCondProdRows.forEach(function(r, i){
-    var k = String(r.product_id || '');
-    if (seen[k] !== undefined) { dups[seen[k]] = true; dups[i] = true; }
-    else seen[k] = i;
-  });
-  return dups;
-}
-function _pmDupVarIdx(){
-  var seen = {}, dups = {};
-  _pmCondVarRows.forEach(function(r, i){
-    var k = String(r.product_id || '') + '|' + _buildVariantKey(r.selected_variants || {});
-    if (seen[k] !== undefined) { dups[seen[k]] = true; dups[i] = true; }
-    else seen[k] = i;
+function _pmDupItemIdx(){
+  var seen={},dups={};
+  _pmCondRows.forEach(function(r,i){
+    var k=JSON.stringify([String(r.product_id||''),String(r.variant_key||'')]);
+    if(seen[k]!==undefined){dups[seen[k]]=true;dups[i]=true;}else seen[k]=i;
   });
   return dups;
 }
@@ -1278,7 +1172,7 @@ function syncPromoModeUi(){
   if (isCond) pmCondTypeChanged();
   syncPromoScopeUi();
 }
-// Reflect the item/order-total scope choice: order-total hides product/variant targeting and
+// Reflect the item/order-total scope choice: order-total hides item targeting and
 // relabels the discount + preview to whole-order wording; item restores the targeting controls.
 function syncPromoScopeUi(){
   var isOrder = _pmScope() === 'order_total';
@@ -1295,86 +1189,48 @@ function syncPromoScopeUi(){
 function pmCondTypeChanged(){
   var t = _pmCondType();
   document.getElementById('pmCondMin').classList.toggle('d-none', t !== 'min_subtotal');
-  document.getElementById('pmCondProducts').classList.toggle('d-none', t !== 'required_products');
-  document.getElementById('pmCondVariants').classList.toggle('d-none', t !== 'required_variants');
+  document.getElementById('pmCondProducts').classList.toggle('d-none', t !== 'required_items');
   document.getElementById('pmMatchModeWrap').classList.toggle('d-none', t === 'min_subtotal');
-  if (t === 'required_products') _renderPmProdCondRows();
-  if (t === 'required_variants') _renderPmVarCondRows();
+  if (t === 'required_items') _renderPmItemCondRows();
   updatePreview();
 }
 
-function _renderPmProdCondRows(){
-  var box = document.getElementById('pmProdCondList');
-  if (!_pmCondProdRows.length) { box.innerHTML = '<div class="text-muted small">— ยังไม่ได้เลือกสินค้า —</div>'; return; }
-  var dups = _pmDupProdIdx();
-  box.innerHTML = _pmCondProdRows.map(function(r, i){
-    var prod = _pmProdById(r.product_id);
-    var name = prod ? prod.title : String(r.product_id);
-    var fid = prod ? (prod.image_drive_file_id || _parseDriveFileId(prod.image_url || '')) : '';
-    var hasImg = !!(fid || (prod && prod.image_url));
-    return '<div class="cond-row' + (dups[i] ? ' is-dup' : '') + '">'
-      + '<div class="picker-thumb-wrap">' + (hasImg ? '<img class="picker-thumb" data-fid="' + escAttr(fid) + '" data-url="' + escAttr(prod.image_url||'') + '">' : '<i class="bi bi-box picker-thumb-icon"></i>') + '</div>'
-      + '<div class="flex-grow-1"><div class="picker-name">' + escHtml(name) + (dups[i] ? ' <span class="text-danger small">(ซ้ำ)</span>' : '') + '</div></div>'
-      + '<div class="d-flex align-items-center gap-1"><span class="small text-muted">ขั้นต่ำ</span>'
-      + '<input type="number" min="1" step="1" class="form-control form-control-sm" style="width:72px" data-pm-cond-qty="' + i + '" value="' + (Number(r.min_qty)||1) + '"></div>'
-      + '<button type="button" class="btn btn-sm btn-outline-danger" data-pm-cond-rm="' + i + '" title="ลบ"><i class="bi bi-trash"></i></button>'
-      + '</div>';
+function _renderPmItemCondRows(){
+  var box=document.getElementById('pmProdCondList');
+  if(!_pmCondRows.length){box.innerHTML='<div class="text-muted small">— ยังไม่ได้เลือกสินค้า —</div>';return;}
+  var dups=_pmDupItemIdx();
+  box.innerHTML=_pmCondRows.map(function(r,i){
+    var p=_pmProdById(r.product_id),fid=p?(p.image_drive_file_id||_parseDriveFileId(p.image_url||'')):'';
+    var hasImg=!!(fid||(p&&p.image_url)),combos=p?enumerateCombos(p):[];
+    var select=combos.length?'<select class="form-select form-select-sm mt-1" data-pm-item-row="'+i+'" aria-label="ตัวเลือกสินค้า"><option value=""'+(!r.variant_key?' selected':'')+'>ทุกตัวเลือก</option>'
+      +combos.map(function(c){return '<option value="'+escAttr(c.variant_key)+'"'+(r.variant_key===c.variant_key?' selected':'')+'>'+escHtml(Object.keys(c.sel).map(function(g){return c.sel[g];}).join(' / '))+'</option>';}).join('')+'</select>':'';
+    return '<div class="cond-row'+(dups[i]?' is-dup':'')+'" style="flex-wrap:wrap;">'
+      +'<div class="picker-thumb-wrap">'+(hasImg?'<img class="picker-thumb" data-fid="'+escAttr(fid)+'" data-url="'+escAttr(p.image_url||'')+'">':'<i class="bi bi-box picker-thumb-icon"></i>')+'</div>'
+      +'<div class="flex-grow-1"><div class="picker-name">'+escHtml(p?p.title:String(r.product_id))+(dups[i]?' <span class="text-danger small">(ซ้ำ)</span>':'')+'</div>'+select+'</div>'
+      +'<div class="d-flex align-items-center gap-1"><span class="small text-muted">ขั้นต่ำ</span><input type="number" min="1" step="1" class="form-control form-control-sm" style="width:72px" data-pm-cond-qty="'+i+'" value="'+escAttr(r.min_qty)+'"></div>'
+      +'<button type="button" class="btn btn-sm btn-outline-danger" data-pm-cond-rm="'+i+'" title="ลบ"><i class="bi bi-trash"></i></button></div>';
   }).join('');
-  box.querySelectorAll('img.picker-thumb').forEach(function(img){ _loadAdminImg(img, img.dataset.fid, img.dataset.url); });
+  box.querySelectorAll('img.picker-thumb').forEach(function(img){_loadAdminImg(img,img.dataset.fid,img.dataset.url);});
 }
 
-function _renderPmVarCondRows(){
-  var box = document.getElementById('pmVarCondList');
-  if (!_pmCondVarRows.length) { box.innerHTML = '<div class="text-muted small">— ยังไม่ได้เลือกตัวเลือก —</div>'; return; }
-  var dups = _pmDupVarIdx();
-  box.innerHTML = _pmCondVarRows.map(function(r, i){
-    var prod = _pmProdById(r.product_id);
-    var name = prod ? prod.title : String(r.product_id);
-    r.selected_variants = _withDefaultVarSel(prod, r.selected_variants);
-    var fid = prod ? (prod.image_drive_file_id || _parseDriveFileId(prod.image_url || '')) : '';
-    var hasImg = !!(fid || (prod && prod.image_url));
-    var groupSelects = (prod && prod.variants || []).map(function(g){
-      var gname = String(g.name || '');
-      var opts = (g.options || []).map(function(o){
-        var lbl = String(o.label || '');
-        var selAttr = (String(r.selected_variants[gname] || '') === lbl) ? ' selected' : '';
-        return '<option value="' + escAttr(lbl) + '"' + selAttr + '>' + escHtml(lbl) + '</option>';
-      }).join('');
-      return '<select class="form-select form-select-sm" data-pm-var-row="' + i + '" data-pm-var-group="' + escAttr(gname) + '" style="width:auto">' + opts + '</select>';
-    }).join('');
-    return '<div class="cond-row' + (dups[i] ? ' is-dup' : '') + '" style="flex-wrap:wrap;">'
-      + '<div class="picker-thumb-wrap">' + (hasImg ? '<img class="picker-thumb" data-fid="' + escAttr(fid) + '" data-url="' + escAttr(prod.image_url||'') + '">' : '<i class="bi bi-box picker-thumb-icon"></i>') + '</div>'
-      + '<div class="flex-grow-1"><div class="picker-name">' + escHtml(name) + (dups[i] ? ' <span class="badge bg-danger-subtle text-danger-emphasis">ซ้ำ</span>' : '') + '</div>'
-      + '<div class="d-flex flex-wrap gap-1 mt-1">' + groupSelects + '</div></div>'
-      + '<div class="d-flex align-items-center gap-1"><span class="small text-muted">ขั้นต่ำ</span>'
-      + '<input type="number" min="1" step="1" class="form-control form-control-sm" style="width:72px" data-pm-vcond-qty="' + i + '" value="' + (Number(r.min_qty)||1) + '"></div>'
-      + '<button type="button" class="btn btn-sm btn-outline-danger" data-pm-vcond-rm="' + i + '" title="ลบ"><i class="bi bi-trash"></i></button>'
-      + '</div>';
-  }).join('');
-  box.querySelectorAll('img.picker-thumb').forEach(function(img){ _loadAdminImg(img, img.dataset.fid, img.dataset.url); });
-}
-
-function openPmCondPicker(cb, variantsOnly){
+function openPmCondPicker(cb){
   _pmCondPickerCb = cb;
   var grid = document.getElementById('pmCondPickerGrid');
   var search = document.getElementById('pmCondPickerSearch');
   function _render(filter){
     var f = String(filter||'').toLowerCase();
     var list = _productsCache.filter(function(p){
-      if (variantsOnly && !_pmHasSelectableVariants(p)) return false;
       return !f || String(p.title||'').toLowerCase().indexOf(f) >= 0;
     });
     if (!list.length) {
-      var emptyText = variantsOnly
-        ? (f ? 'ไม่พบสินค้าที่มีตัวเลือก' : 'ยังไม่มีสินค้าที่มีตัวเลือก')
-        : 'ไม่พบสินค้า';
+      var emptyText = 'ไม่พบสินค้า';
       grid.innerHTML = '<div class="text-muted small p-3">— ' + emptyText + ' —</div>';
       return;
     }
     grid.innerHTML = list.map(function(p){
       var fid = p.image_drive_file_id || _parseDriveFileId(p.image_url || '');
       var hasImg = !!(fid || p.image_url);
-      var reason = _pmProductPickerReason(p, variantsOnly);
+      var reason = _pmProductPickerReason(p);
       var disabledCls = reason ? ' disabled' : '';
       var priceStr = '฿' + Number(p.price||0).toLocaleString('th-TH');
       return '<div class="picker-card' + disabledCls + '" role="button" tabindex="0" data-pm-pick-pid="' + escAttr(p.id) + '"' + _pmPickerReasonAttrs(reason, !!reason) + '>'
@@ -1397,29 +1253,16 @@ function _pmHasPreviewCondition(){
   if (_pmMode() !== 'conditional') return true;
   var t = _pmCondType();
   if (t === 'min_subtotal') return Number(document.getElementById('pmMinSubtotal').value || 0) > 0;
-  if (t === 'required_products') return _pmCondProdRows.length > 0 && Object.keys(_pmDupProdIdx()).length === 0;
-  if (t === 'required_variants') return _pmCondVarRows.length > 0 && Object.keys(_pmDupVarIdx()).length === 0;
+  if (t === 'required_items') return _pmCondRows.length > 0 && Object.keys(_pmDupItemIdx()).length === 0;
   return false;
 }
 
 function _pmPreviewSamples(tType){
-  if (tType === 'all') {
-    return [{ base:500, title:'สินค้าตัวอย่างราคา 500 บาท (ใช้กับทั้งร้าน)' }];
-  }
-  return readPickerSelection(tType).map(function(target){
-    var prod = _pmProdById(target.product_id);
-    if (!prod) return null;
-    var base = Number(prod.price || 0);
-    if (tType === 'variant' && target.variant_key) {
-      var combo = enumerateCombos(prod).filter(function(item){
-        return item.variant_key === target.variant_key;
-      })[0];
-      if (combo) base = combo.basePrice;
-    }
-    return {
-      base:base,
-      title:(prod.title || target.product_id) + (target.variant_key ? ' / ' + target.variant_key : '')
-    };
+  if(tType==='all')return [{base:500,title:'สินค้าตัวอย่างราคา 500 บาท (ใช้กับทั้งร้าน)'}];
+  return readPickerSelection(tType).map(function(x){
+    var p=_pmProdById(x.product_id);if(!p)return null;
+    var c=x.variant_key&&enumerateCombos(p).filter(function(y){return y.variant_key===x.variant_key;})[0];
+    return {base:c?c.basePrice:((p.variants||[]).length?deriveVariantMinPrice(p):Number(p.price||0)),title:_pmItemLabel(x)};
   }).filter(Boolean);
 }
 
@@ -1493,37 +1336,18 @@ function updatePreview(){
 
 // Human-readable summary of the current condition builder state (for the live preview).
 function _pmConditionPreviewText(){
-  var t = _pmCondType();
-  if (t === 'min_subtotal') {
-    var m = Number(document.getElementById('pmMinSubtotal').value || 0);
-    return m > 0 ? ('ยอดซื้อรวมอย่างน้อย ' + fmtMoney(m)) : '<span class="text-danger">ยังไม่ได้ระบุยอดขั้นต่ำ</span>';
+  if(_pmCondType()==='min_subtotal'){
+    var m=Number(document.getElementById('pmMinSubtotal').value||0);
+    return m>0?('ยอดซื้อรวมอย่างน้อย '+fmtMoney(m)):'<span class="text-danger">ยังไม่ได้ระบุยอดขั้นต่ำ</span>';
   }
-  var join = _pmMatchMode() === 'any' ? ' หรือ ' : ' และ ';
-  if (t === 'required_products') {
-    if (!_pmCondProdRows.length) return '<span class="text-danger">ยังไม่ได้เลือกสินค้า</span>';
-    return _pmCondProdRows.map(function(r){
-      var pr = _pmProdById(r.product_id);
-      return escHtml((pr ? pr.title : r.product_id)) + ' ≥ ' + (Number(r.min_qty)||1) + ' ชิ้น';
-    }).join(join);
-  }
-  if (t === 'required_variants') {
-    if (!_pmCondVarRows.length) return '<span class="text-danger">ยังไม่ได้เลือกตัวเลือก</span>';
-    return _pmCondVarRows.map(function(r){
-      var pr = _pmProdById(r.product_id);
-      var vtxt = Object.keys(r.selected_variants||{}).map(function(g){ return r.selected_variants[g]; }).join('/');
-      return escHtml((pr ? pr.title : r.product_id) + (vtxt ? ' ('+vtxt+')' : '')) + ' ≥ ' + (Number(r.min_qty)||1) + ' ชิ้น';
-    }).join(join);
-  }
-  return '—';
+  if(!_pmCondRows.length)return '<span class="text-danger">ยังไม่ได้เลือกสินค้า</span>';
+  return _pmCondRows.map(function(r){return escHtml(_pmItemLabel(r))+' ≥ '+(Number(r.min_qty)||1)+' ชิ้น';}).join(_pmMatchMode()==='any'?' หรือ ':' และ ');
 }
 function _pmTargetPreviewText(tType){
-  if (tType === 'all') return 'ทุกสินค้าในตะกร้า';
-  var sel = readPickerSelection(tType);
-  if (!sel.length) return '<span class="text-danger">ยังไม่ได้เลือกเป้าหมาย</span>';
-  return sel.slice(0,3).map(function(t){
-    var pr = _pmProdById(t.product_id);
-    return escHtml((pr ? pr.title : t.product_id) + (t.variant_key ? ' / '+t.variant_key : ''));
-  }).join(', ') + (sel.length > 3 ? ' +' + (sel.length-3) : '');
+  if(tType==='all')return 'ทุกสินค้าในตะกร้า';
+  var a=readPickerSelection(tType);
+  if(!a.length)return '<span class="text-danger">ยังไม่ได้เลือกเป้าหมาย</span>';
+  return a.slice(0,3).map(function(x){return escHtml(_pmItemLabel(x));}).join(', ')+(a.length>3?' +'+(a.length-3):'');
 }
 
 /* ---------- Modal handling ---------- */
@@ -1545,14 +1369,15 @@ function openCreate(){
   document.getElementById('pmTargetAll').checked = true;
   document.getElementById('pmEnabled').checked = true;
   document.getElementById('pmErr').classList.add('d-none');
+  document.getElementById('pmValidationWarnings').classList.add('d-none');
+  document.getElementById('pmValidationWarnings').innerHTML = '';
   document.getElementById('pmPreview').style.display = 'none';
   document.getElementById('pmPreviewQty').value = '1';
   document.getElementById('pmCondType').value = 'min_subtotal';
   document.getElementById('pmMinSubtotal').value = '';
   document.getElementById('pmMatchAll').checked = true;
   document.getElementById('pmScopeItem').checked = true;
-  _pmCondProdRows = [];
-  _pmCondVarRows = [];
+  _pmCondRows = [];
   syncPromoModeUi();
   renderPicker('all', []);
   _modal.show();
@@ -1595,10 +1420,15 @@ function openEdit(promotionId){
     pmEndInp.disabled = false;
     pmEndInp.value = _toLocalInput(p.ends_at);
   }
-  document.querySelector('input[name=pmTarget][value=' + p.target_type + ']').checked = true;
+  var targetType = p.target_type === 'all' ? 'all' : 'items';
+  document.querySelector('input[name=pmTarget][value=' + targetType + ']').checked = true;
   document.getElementById('pmEnabled').checked = !!p.enabled;
   document.getElementById('pmErr').classList.add('d-none');
-  renderPicker(p.target_type, p.target || []);
+  var warningBox = document.getElementById('pmValidationWarnings');
+  var warnings = Array.isArray(p.validation_warnings) ? p.validation_warnings : [];
+  warningBox.classList.toggle('d-none', !warnings.length);
+  warningBox.innerHTML = warnings.length ? '<div class="alert alert-warning py-2 small mb-0">' + warnings.map(escHtml).join('<br>') + '</div>' : '';
+  renderPicker(targetType, _pmToItems(p.target_type, p.target));
 
   // Hydrate conditional builder. Legacy rows (no application_mode) open as direct.
   var mode = _pmModalMode;
@@ -1609,34 +1439,18 @@ function openEdit(promotionId){
   var _scope = (mode === 'conditional' && p.discount_scope === 'order_total') ? 'order_total' : 'item';
   document.getElementById('pmScopeItem').checked  = (_scope === 'item');
   document.getElementById('pmScopeOrder').checked = (_scope === 'order_total');
-  _pmCondProdRows = [];
-  _pmCondVarRows = [];
+  _pmCondRows = [];
   if (mode === 'conditional') {
     var cj = p.condition_json || {};
-    var ct = p.condition_type || 'min_subtotal';
-    document.getElementById('pmCondType').value = ct;
-    var mm = (cj.match_mode === 'any') ? 'any' : 'all';
-    document.getElementById('pmMatchAll').checked = (mm === 'all');
-    document.getElementById('pmMatchAny').checked = (mm === 'any');
-    if (ct === 'min_subtotal') {
-      document.getElementById('pmMinSubtotal').value = Number(cj.min_subtotal || 0) || '';
-    } else if (ct === 'required_products') {
-      _pmCondProdRows = (cj.required_products || []).map(function(r){
-        return { product_id: String(r.product_id), min_qty: Math.max(1, Number(r.min_qty)||1) };
-      });
-    } else if (ct === 'required_variants') {
-      _pmCondVarRows = (cj.required_variants || []).map(function(r){
-        var prod = _pmProdById(r.product_id);
-        var sel = {};
-        String(r.variant_key || '').split('|').forEach(function(pair){
-          var eq = pair.indexOf('='); if (eq < 0) return;
-          sel[pair.slice(0, eq)] = pair.slice(eq + 1);
-        });
-        return { product_id: String(r.product_id), variant_key: String(r.variant_key||''), selected_variants: _withDefaultVarSel(prod, sel), min_qty: Math.max(1, Number(r.min_qty)||1) };
-      });
-    }
+    var ct=p.condition_type||'min_subtotal';
+    document.getElementById('pmCondType').value=ct==='min_subtotal'?ct:'required_items';
+    document.getElementById(cj.match_mode==='any'?'pmMatchAny':'pmMatchAll').checked=true;
+    if(ct==='min_subtotal')document.getElementById('pmMinSubtotal').value=Number(cj.min_subtotal||0)||'';
+    else _pmCondRows=_pmToItems(ct,cj[ct==='required_products'?'required_products':ct==='required_variants'?'required_variants':'required_items'])
+      .map(function(r){return {product_id:r.product_id,variant_key:r.variant_key,min_qty:Math.max(1,Number(r.min_qty)||1)};});
   }
   syncPromoModeUi();
+  _renderPmItemCondRows();
   updatePreview();
   _modal.show();
 }
@@ -1664,7 +1478,9 @@ function savePromo(){
     target_type: document.querySelector('input[name=pmTarget]:checked').value,
     enabled: document.getElementById('pmEnabled').checked
   };
-  payload.target = payload.target_type === 'all' ? [] : readPickerSelection(payload.target_type);
+  payload.target = payload.target_type === 'all' ? [] : readPickerSelection(payload.target_type).map(function(t){
+    return { product_id:String(t.product_id), variant_key:String(t.variant_key||'') };
+  });
 
   // Discount scope (conditional only). Order-total ignores targeting — force whole-store target.
   payload.discount_scope = _pmScope();
@@ -1705,28 +1521,15 @@ function savePromo(){
       var m = Number(document.getElementById('pmMinSubtotal').value || 0);
       if (!(m > 0)) { _showErr('กรุณาระบุยอดซื้อขั้นต่ำมากกว่า 0'); return; }
       payload.condition_json = { min_subtotal: m, calculation_base: 'after_discount_before_shipping' };
-    } else if (ct === 'required_products') {
-      if (!_pmCondProdRows.length) { _showErr('กรุณาเลือกสินค้าเงื่อนไขอย่างน้อย 1 รายการ'); return; }
-      if (Object.keys(_pmDupProdIdx()).length) { _showErr('มีสินค้าซ้ำกันในเงื่อนไข กรุณาแก้ไข'); return; }
-      if (_pmCondProdRows.some(function(r){ var q = Number(r.min_qty); return !Number.isInteger(q) || q < 1; })) {
-        _showErr('จำนวนขั้นต่ำของสินค้าเงื่อนไขต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป'); return;
+    } else if(ct==='required_items'){
+      if(!_pmCondRows.length){_showErr('กรุณาเลือกสินค้าเงื่อนไขอย่างน้อย 1 รายการ');return;}
+      if(Object.keys(_pmDupItemIdx()).length){_showErr('มีสินค้าซ้ำกันในเงื่อนไข กรุณาลบรายการที่ซ้ำ');return;}
+      if(_pmCondRows.some(function(r){var q=Number(r.min_qty);return !Number.isInteger(q)||q<1;})){
+        _showErr('จำนวนขั้นต่ำของสินค้าเงื่อนไขต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป');return;
       }
-      payload.condition_json = {
-        match_mode: _pmMatchMode(),
-        required_products: _pmCondProdRows.map(function(r){ return { product_id: String(r.product_id), min_qty: Number(r.min_qty) }; })
-      };
-    } else if (ct === 'required_variants') {
-      if (!_pmCondVarRows.length) { _showErr('กรุณาเลือกตัวเลือกเงื่อนไขอย่างน้อย 1 รายการ'); return; }
-      if (Object.keys(_pmDupVarIdx()).length) { _showErr('มีรุ่น/ตัวเลือกซ้ำกันในเงื่อนไข กรุณาแก้ไข'); return; }
-      if (_pmCondVarRows.some(function(r){ var q = Number(r.min_qty); return !Number.isInteger(q) || q < 1; })) {
-        _showErr('จำนวนขั้นต่ำของตัวเลือกเงื่อนไขต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป'); return;
-      }
-      payload.condition_json = {
-        match_mode: _pmMatchMode(),
-        required_variants: _pmCondVarRows.map(function(r){
-          return { product_id: String(r.product_id), variant_key: _buildVariantKey(r.selected_variants || {}), min_qty: Number(r.min_qty) };
-        })
-      };
+      payload.condition_json={match_mode:_pmMatchMode(),required_items:_pmCondRows.map(function(r){
+        return {product_id:String(r.product_id),variant_key:String(r.variant_key||''),min_qty:Number(r.min_qty)};
+      })};
     }
   }
 
@@ -1950,19 +1753,12 @@ document.addEventListener('DOMContentLoaded', function(){
   document.getElementById('pmMinSubtotal').addEventListener('input', updatePreview);
   document.getElementById('btnPmAddProdCond').addEventListener('click', function(){
     openPmCondPicker(function(prod){
-      var existing = _pmCondProdRows.filter(function(r){ return String(r.product_id) === String(prod.id); })[0];
+      var existing = _pmCondRows.filter(function(r){ return String(r.product_id) === String(prod.id) && !r.variant_key; })[0];
       if (existing) existing.min_qty = (Number(existing.min_qty)||1) + 1;
-      else _pmCondProdRows.push({ product_id: String(prod.id), min_qty: 1 });
-      _renderPmProdCondRows(); updatePreview();
+      else _pmCondRows.push({ product_id: String(prod.id), variant_key:'', min_qty: 1 });
+      _renderPmItemCondRows(); updatePreview();
     });
   });
-  document.getElementById('btnPmAddVarCond').addEventListener('click', function(){
-    openPmCondPicker(function(prod){
-      _pmCondVarRows.push({ product_id: String(prod.id), selected_variants: _withDefaultVarSel(prod, {}), variant_key: '', min_qty: 1 });
-      _renderPmVarCondRows(); updatePreview();
-    }, true);
-  });
-
   // Delegated: condition picker select
   document.getElementById('pmCondPickerGrid').addEventListener('click', function(e){
     var row = e.target.closest('[data-pm-pick-pid]');
@@ -1975,9 +1771,7 @@ document.addEventListener('DOMContentLoaded', function(){
   // Delegated: remove / qty / variant-select on condition rows, and target-picker toggle-select
   document.addEventListener('click', function(e){
     var rm = e.target.closest('[data-pm-cond-rm]');
-    if (rm) { _pmCondProdRows.splice(Number(rm.getAttribute('data-pm-cond-rm')), 1); _renderPmProdCondRows(); updatePreview(); return; }
-    var vrm = e.target.closest('[data-pm-vcond-rm]');
-    if (vrm) { _pmCondVarRows.splice(Number(vrm.getAttribute('data-pm-vcond-rm')), 1); _renderPmVarCondRows(); updatePreview(); return; }
+    if (rm) { _pmCondRows.splice(Number(rm.getAttribute('data-pm-cond-rm')), 1); _renderPmItemCondRows(); updatePreview(); return; }
     var tgt = e.target.closest('[data-pm-target-pid]');
     if (tgt && tgt.closest('#pmPicker')) {
       _pmToggleTargetElement(tgt);
@@ -1993,22 +1787,11 @@ document.addEventListener('DOMContentLoaded', function(){
   });
   document.addEventListener('input', function(e){
     var q = e.target.closest('[data-pm-cond-qty]');
-    if (q) { var i = Number(q.getAttribute('data-pm-cond-qty')); if (_pmCondProdRows[i]) _pmCondProdRows[i].min_qty = Math.max(1, parseInt(q.value,10)||1); updatePreview(); return; }
-    var vq = e.target.closest('[data-pm-vcond-qty]');
-    if (vq) { var j = Number(vq.getAttribute('data-pm-vcond-qty')); if (_pmCondVarRows[j]) _pmCondVarRows[j].min_qty = Math.max(1, parseInt(vq.value,10)||1); updatePreview(); return; }
+    if (q) { var i = Number(q.getAttribute('data-pm-cond-qty')); if (_pmCondRows[i]) _pmCondRows[i].min_qty = q.value === '' ? '' : Number(q.value); updatePreview(); return; }
   });
   document.addEventListener('change', function(e){
-    var vs = e.target.closest('[data-pm-var-row]');
-    if (vs) {
-      var i = Number(vs.getAttribute('data-pm-var-row'));
-      var g = vs.getAttribute('data-pm-var-group');
-      if (_pmCondVarRows[i]) {
-        _pmCondVarRows[i].selected_variants = _pmCondVarRows[i].selected_variants || {};
-        _pmCondVarRows[i].selected_variants[g] = vs.value;
-        _pmCondVarRows[i].variant_key = _buildVariantKey(_pmCondVarRows[i].selected_variants);
-        _renderPmVarCondRows(); updatePreview();
-      }
-    }
+    var vs=e.target.closest('[data-pm-item-row]');
+    if(vs){var i=Number(vs.getAttribute('data-pm-item-row'));if(_pmCondRows[i]){_pmCondRows[i].variant_key=vs.value;_renderPmItemCondRows();updatePreview();}}
   });
 });
 
