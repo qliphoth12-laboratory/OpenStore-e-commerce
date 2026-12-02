@@ -108,17 +108,17 @@
     inset: auto 10px 10px auto; width: auto; padding: 5px 9px; border: 1px solid var(--card-border);
     background: var(--card-bg-rgba); color: var(--card-title); backdrop-filter: none; font-size: .7rem; letter-spacing: 0;
   }
-  :is(html[data-layout="classic"][data-tag-style="current"] :is(.product-card:not(.badge-mini), .pdm-tag-slot), html[data-layout="classic"] .badge-style-scope[data-tag-style="current"] .product-card) .sticker-tag {
+  :is(html[data-layout][data-tag-style="current"] :is(.product-card:not(.badge-mini), .pdm-tag-slot), html[data-layout] .badge-style-scope[data-tag-style="current"] .product-card) .sticker-tag {
     top: 12px; left: 12px; padding: 5px 9px; border: 0; border-radius: 0; box-shadow: none; transform: none; animation: none; font-size: .65rem;
   }
-  :is(html[data-layout="classic"][data-tag-style="current"] :is(.product-card:not(.badge-mini), .pdm-tag-slot), html[data-layout="classic"] .badge-style-scope[data-tag-style="current"] .product-card) .sticker-tag::after { display: none; }
-  :is(html[data-layout="classic"][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout="classic"] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker {
+  :is(html[data-layout][data-tag-style="current"] :is(.product-card:not(.badge-mini), .pdm-tag-slot), html[data-layout] .badge-style-scope[data-tag-style="current"] .product-card) .sticker-tag::after { display: none; }
+  :is(html[data-layout][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker {
     top: 12px; right: 12px; width: auto; height: auto; min-height: 0; padding: 5px 9px; border-radius: 0;
     background: var(--promo-badge-bg); color: var(--promo-badge-text); filter: none; transform: none; animation: none;
   }
-  :is(html[data-layout="classic"][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout="classic"] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker svg { display: none; }
-  :is(html[data-layout="classic"][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout="classic"] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker .ps-text { display: flex; flex-direction: row; gap: 3px; font-size: .65rem; }
-  :is(html[data-layout="classic"][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout="classic"] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker .ps-text b { font-size: inherit; }
+  :is(html[data-layout][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker svg { display: none; }
+  :is(html[data-layout][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker .ps-text { display: flex; flex-direction: row; gap: 3px; font-size: .65rem; }
+  :is(html[data-layout][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker .ps-text b { font-size: inherit; }
   html[data-layout="classic"] .footer { position: relative; overflow: hidden; }
   html[data-layout="classic"][data-bgimg="1"] .footer {
     background-image: linear-gradient(color-mix(in srgb, var(--footer-bg) 88%, transparent), color-mix(in srgb, var(--footer-bg) 88%, transparent)), var(--bg-image);
@@ -155,8 +155,8 @@
     html[data-layout="classic"] .product-card h3 { font-size: .88rem !important; }
     html[data-layout="classic"] .product-card .desc { font-size: .65rem; }
     html[data-layout="classic"] .details-btn { height: 34px; font-size: .68rem; }
-    :is(html[data-layout="classic"][data-tag-style="current"] :is(.product-card:not(.badge-mini), .pdm-tag-slot), html[data-layout="classic"] .badge-style-scope[data-tag-style="current"] .product-card) .sticker-tag { top: 7px; left: 7px; font-size: .56rem; padding: 4px 6px; }
-    :is(html[data-layout="classic"][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout="classic"] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker { top: 7px; right: 7px; padding: 4px 6px; }
+    :is(html[data-layout][data-tag-style="current"] :is(.product-card:not(.badge-mini), .pdm-tag-slot), html[data-layout] .badge-style-scope[data-tag-style="current"] .product-card) .sticker-tag { top: 7px; left: 7px; font-size: .56rem; padding: 4px 6px; }
+    :is(html[data-layout][data-sale-style="current"] .product-card:not(.badge-mini), html[data-layout] .badge-style-scope[data-sale-style="current"] .product-card) .promo-sticker { top: 7px; right: 7px; padding: 4px 6px; }
   }
 
   /* header เต็มความกว้าง (ไม่ใช่กล่องลอย) */

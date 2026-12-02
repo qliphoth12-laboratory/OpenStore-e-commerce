@@ -127,12 +127,13 @@ t.test('colour-set buttons only recolour: they never switch the layout style', f
   assert.ok(/_applyLayoutPreset\(id\)/.test(editText));
   assert.ok(/SHOP\.theme\.layoutStyle = layout;/.test(editText));
 });
-t.test('classic flat "current" badge chip also drives the product modal tag and the edit-store picker tile, and never leaks into other tiles', function () {
+t.test('flat "current" badge chip applies in every layout, also drives the product modal tag and the edit-store picker tile, and never leaks into other tiles', function () {
   ['tag', 'sale'].forEach(function (k) {
     const page = k === 'tag' ? ':is(.product-card:not(.badge-mini), .pdm-tag-slot)' : '.product-card:not(.badge-mini)';
-    const sel = ':is(html[data-layout="classic"][data-' + k + '-style="current"] ' + page + ', html[data-layout="classic"] .badge-style-scope[data-' + k + '-style="current"] .product-card)';
+    const sel = ':is(html[data-layout][data-' + k + '-style="current"] ' + page + ', html[data-layout] .badge-style-scope[data-' + k + '-style="current"] .product-card)';
     assert.ok(layoutsText.includes(sel), k);
-    assert.ok(!layoutsText.includes('html[data-layout="classic"][data-' + k + '-style="current"] .product-card .'), k + ' unscoped');
+    assert.ok(!layoutsText.includes('html[data-layout][data-' + k + '-style="current"] .product-card .'), k + ' unscoped');
+    assert.ok(!layoutsText.includes('html[data-layout="classic"][data-' + k + '-style="current"]'), k + ' classic-only');
   });
 });
 t.test('no gift announcement bar or classic profile gift note in any style', function () {
