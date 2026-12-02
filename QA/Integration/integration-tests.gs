@@ -346,12 +346,56 @@ function e2eMutateCheckoutWarningFixtureRpc(adminToken, runId, mutation) {
     else if (mutation === 'price-change') e2eCheckoutSetProductPrice_(ids.productId, 650);
     else if (mutation === 'promotion-disable') e2eCheckoutDisablePromotion_(ids.promotionId);
     else if (mutation === 'sale-disable') e2eCheckoutDisableProduct_(ids.productId);
+    else if (mutation === 'order-expire') return e2eCheckoutExpireOrder_(ids);
     else return { ok:false, error:'Unsupported E2E mutation: ' + mutation };
     e2eCheckoutFlush_();
     return { ok:true, runId: ids.runId, mutation: mutation };
   } catch(err) {
     return { ok:false, error:String(err && err.message || err) };
   }
+}
+
+// mutation 'order-expire': ย้อน created_at ของ order ที่ยังไม่ชำระของ run นี้ให้เลย unpaid_hold_hours
+// แล้วรัน sweep จริง (ตัวเดียวกับ tickSync) แล้วคืน status หลัง sweep + สต็อกสินค้า
+// skip codes: UNPAID_HOLD_DISABLED (ตั้ง 0 ชม.) / UNPAID_HOLD_SINCE_TOO_RECENT (เพิ่งเปิดฟีเจอร์ ยังอยู่ในช่วง grace)
+function e2eCheckoutExpireOrder_(ids) {
+  var hours = getUnpaidHoldHours_(readSiteConfig_());
+  if (!(hours > 0)) return { ok:false, error:'UNPAID_HOLD_DISABLED', skip:true };
+  var sh = sheetOrders_();
+  var n = sh.getLastRow();
+  if (n < 2) return { ok:false, error:'E2E order not found' };
+  var itemCol = ORDER_COLS.indexOf('items_json') + 1;
+  var statusCol = ORDER_COLS.indexOf('status') + 1;
+  var createdCol = ORDER_COLS.indexOf('created_at') + 1;
+  var idCol = ORDER_COLS.indexOf('order_id') + 1;
+  var items = sh.getRange(2, itemCol, n - 1, 1).getValues();
+  var rowNo = -1;
+  for (var i = 0; i < items.length; i++) {
+    if (String(items[i][0] || '').indexOf(ids.productId) >= 0) { rowNo = i + 2; break; }
+  }
+  if (rowNo < 0) return { ok:false, error:'E2E order not found' };
+  if (String(sh.getRange(rowNo, statusCol).getValue() || '').toLowerCase() !== 'unpaid') {
+    return { ok:false, error:'E2E order is not unpaid' };
+  }
+  var backdated = new Date(Date.now() - (hours + 1) * 3600000).toISOString();
+  var since = SP.getProperty(UNPAID_HOLD_SINCE_PROP) || '';
+  var due = computePaymentDueAtMs_(backdated, hours, since || nowISO_());
+  if (!due || Date.now() <= due) return { ok:false, error:'UNPAID_HOLD_SINCE_TOO_RECENT', skip:true, since:since };
+  var orderId = String(sh.getRange(rowNo, idCol).getValue() || '');
+  sh.getRange(rowNo, createdCol).setValue(backdated);
+  SpreadsheetApp.flush();
+  var sweep = sweepExpiredUnpaidOrders_();
+  // หา row ใหม่ด้วย order_id (sweep ไม่ลบแถว แต่กันไว้เผื่อ admin ลบ order อื่นระหว่างทาง)
+  var after = sh.getRange(2, idCol, sh.getLastRow() - 1, 1).getValues();
+  var status = '';
+  for (var j = 0; j < after.length; j++) {
+    if (String(after[j][0]) === orderId) { status = String(sh.getRange(j + 2, statusCol).getValue() || ''); break; }
+  }
+  e2eCheckoutFlush_();
+  return {
+    ok:true, runId:ids.runId, mutation:'order-expire', order_id:orderId, hold_hours:hours,
+    sweep:sweep, status:status, product_stock:qaGetProductStock_(ids.productId)
+  };
 }
 
 function e2eCheckoutDeleteRowsById_(sheetFn, colNo, ids) {
@@ -459,7 +503,9 @@ function e2eCleanupAllCheckoutWarningFixturesRpc(adminToken) {
         promotions: e2eCheckoutDeleteRowsByPrefix_(sheetPromotions_, 1, ['e2e_promo_']),
         products: e2eCheckoutDeleteRowsByPrefix_(sheetProd_, 1, ['e2e_prod_']),
         shipping: e2eCheckoutDeleteRowsByPrefix_(sheetShipping_, 1, ['e2e_ship_'])
-      }
+      },
+      // payment config ที่ spec payment-mode เปลี่ยนไว้แล้วรอบนั้นล้มก่อน restore
+      payment: e2eRestorePaymentBackup_()
     };
     e2eCheckoutFlush_();
     return out;
@@ -871,6 +917,193 @@ function e2eCleanupOrderTotalPromoFixtureRpc(adminToken, fixture) {
     cleanup.deleted_fixture_orders = deletedOrders;
     e2eCheckoutFlush_();
     return { ok:cleanup && cleanup.ok === true, cleanup:cleanup };
+  } catch(err) {
+    return { ok:false, error:String(err && err.message || err) };
+  }
+}
+
+/* ---------- E2E fixture: unified item targets / required_items conditions ----------
+ * สร้างโปรและกฎของแถมด้วยรูปแบบใหม่ (target_type 'items' + condition_type 'required_items')
+ * แทนรูปแบบเก่า required_products / required_variants
+ *  - สินค้า P (ไม่มีตัวเลือก) ราคา 200
+ *  - สินค้า V ตัวเลือก Size: M 300 / S 100
+ *  - โปร conditional ลด 50/ชิ้น ให้ V "ทุกตัวเลือก" เมื่อซื้อ P ≥ 2 และ V/M ≥ 1 (all)
+ *  - ของแถม เมื่อซื้อ V รวมทุกตัวเลือก ≥ 3 (any, ตัวเดียว)
+ * ตะกร้าสุดท้าย: P×2 + V/S×2 + V/M×1 → 400 + 2×50 + 250 = 750, ค่าส่ง 125 → 875 */
+function e2eUnifiedItemsValidateDescriptor_(fixture) {
+  fixture = fixture || {};
+  if (fixture.kind !== 'unified-items') throw new Error('INVALID_E2E_UNIFIED_FIXTURE');
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(String(fixture.runId || ''))) throw new Error('INVALID_E2E_UNIFIED_RUN_ID');
+  ['product_ids', 'promotion_ids', 'gift_ids', 'rule_ids'].forEach(function(key) {
+    if (!Array.isArray(fixture[key]) || fixture[key].length > 10) throw new Error('INVALID_E2E_UNIFIED_IDS: ' + key);
+  });
+  return fixture;
+}
+
+function e2ePrepareUnifiedItemsFixtureRpc(adminToken) {
+  var fx = null;
+  try {
+    e2eCheckoutRequireAdmin_(adminToken);
+    var runId = e2eCheckoutRunId_();
+    var labelSuffix = runId.slice(-8);
+    fx = qaCreateCommerceFixture_({ options:{ adminToken:adminToken } }, 'E2EUnified' + labelSuffix, { flat_rate:125 });
+
+    var productP = qaCreateOrderQaProduct_(adminToken, fx.shipping, fx.stamp, 'E2EUnifiedP' + labelSuffix, 20, { price:200 });
+    fx.product_ids.push(productP.id);
+    var productV = qaCreateOrderQaProduct_(adminToken, fx.shipping, fx.stamp, 'E2EUnifiedV' + labelSuffix, -1, {
+      price:100,
+      variants:[{ name:'Size', type:'text', options:[
+        { label:'M', price:300, weight_grams:100, stock:10 },
+        { label:'S', price:100, weight_grams:100, stock:10 }
+      ]}]
+    });
+    fx.product_ids.push(productV.id);
+
+    var promo = qaCreatePromotion_(adminToken, productV.id, fx.stamp, 'E2EUnified' + labelSuffix, {
+      discount_type:'fixed', discount_value:50,
+      target_type:'items', target:[{ product_id:productV.id, variant_key:'' }],
+      application_mode:'conditional', condition_type:'required_items',
+      condition_json:{ match_mode:'all', required_items:[
+        { product_id:productP.id, variant_key:'', min_qty:2 },
+        { product_id:productV.id, variant_key:'Size=M', min_qty:1 }
+      ]}
+    });
+    fx.promotion_ids.push(promo.promotion_id);
+
+    var giftLabel = 'E2EUnifiedGift' + labelSuffix;
+    var gift = qaCreateGiftItem_(adminToken, fx.stamp, giftLabel, { stock:20 });
+    fx.gift_ids.push(gift.gift_id);
+    var rule = qaCreateGiftRule_(adminToken, fx.stamp, giftLabel, gift.gift_id, {
+      condition_type:'required_items',
+      condition_json:{ match_mode:'any', required_items:[
+        { product_id:productV.id, variant_key:'', min_qty:3 }
+      ]},
+      gift_qty:1, repeat_mode:'once_per_order', priority:9600
+    });
+    fx.rule_ids.push(rule.rule_id);
+
+    // ยืนยันว่า backend เก็บรูปแบบใหม่จริง (ไม่ถูกแปลงกลับเป็น legacy)
+    var stored = qaCall_('getPromotionRpc', [adminToken, promo.promotion_id]);
+    qaAssertOk_(stored);
+    var sp = stored.promotion || stored;
+    qaAssert_(sp.target_type === 'items', 'promotion target_type should be items', sp);
+    qaAssert_(sp.condition_type === 'required_items', 'promotion condition_type should be required_items', sp);
+
+    e2eCheckoutFlush_();
+    var fixture = {
+      kind:'unified-items', runId:String(runId),
+      product_ids:fx.product_ids.slice(), promotion_ids:fx.promotion_ids.slice(),
+      gift_ids:fx.gift_ids.slice(), rule_ids:fx.rule_ids.slice(),
+      shipping:{ company:fx.shipping && fx.shipping.company, method:fx.shipping && fx.shipping.method }
+    };
+    return {
+      ok:true, runId:runId, fixture:fixture,
+      shipping:{ company_id:fx.shipping.company.id, method_id:fx.shipping.method.id, method_name:fx.shipping.method.name, fee:125 },
+      products:{
+        p:{ id:productP.id, title:productP.payload.title, price:200 },
+        v:{ id:productV.id, title:productV.payload.title, price_m:300, price_s:100 }
+      },
+      promotion:{ id:promo.promotion_id, name:promo.payload.name, discount:50 },
+      gift:{ id:gift.gift_id, rule_id:rule.rule_id, name:'QA Gift ' + giftLabel + ' ' + fx.stamp, qty:1 },
+      expected:{
+        subtotal:750, shipping_fee:125, total:875,
+        product_stock:{ p:18, v_m:9, v_s:8 }, gift_stock:19
+      }
+    };
+  } catch(err) {
+    var cleanup = null;
+    if (fx) { try { cleanup = qaCleanupCommerceFixture_(fx); } catch(_){ cleanup = { ok:false }; } }
+    return { ok:false, error:String(err && err.message || err), cleanup:cleanup };
+  }
+}
+
+function e2eInspectUnifiedItemsFixtureRpc(adminToken, fixture) {
+  try {
+    e2eCheckoutRequireAdmin_(adminToken);
+    fixture = e2eUnifiedItemsValidateDescriptor_(fixture);
+    return {
+      ok:true,
+      order_ids:e2eMegaOrderIds_(fixture),
+      product_stock:{
+        p:qaGetProductStock_(fixture.product_ids[0]),
+        v_m:qaGetVariantStock_(fixture.product_ids[1], 'Size', 'M'),
+        v_s:qaGetVariantStock_(fixture.product_ids[1], 'Size', 'S')
+      },
+      gift_stock:qaGetGiftStock_(fixture.gift_ids[0])
+    };
+  } catch(err) {
+    return { ok:false, error:String(err && err.message || err) };
+  }
+}
+
+function e2eCleanupUnifiedItemsFixtureRpc(adminToken, fixture) {
+  try {
+    e2eCheckoutRequireAdmin_(adminToken);
+    fixture = e2eUnifiedItemsValidateDescriptor_(fixture);
+    var deletedOrders = e2eMegaDeleteOrders_(fixture);
+    var cleanup = qaCleanupCommerceFixture_({
+      token:adminToken, order_ids:[], promotion_ids:fixture.promotion_ids,
+      rule_ids:fixture.rule_ids, gift_ids:fixture.gift_ids, product_ids:fixture.product_ids, shipping:fixture.shipping
+    });
+    cleanup.shipping = e2eMegaDeleteShipping_(adminToken, fixture);
+    if (!cleanup.shipping || cleanup.shipping.ok !== true) cleanup.ok = false;
+    cleanup.deleted_fixture_orders = deletedOrders;
+    e2eCheckoutFlush_();
+    return { ok:cleanup && cleanup.ok === true, cleanup:cleanup };
+  } catch(err) {
+    return { ok:false, error:String(err && err.message || err) };
+  }
+}
+
+/* ---------- E2E fixture: payment mode (custom_qr) ----------
+ * เปลี่ยน payment config ของร้านทั้งร้านชั่วคราว จึงเก็บค่าเดิมไว้ใน Script Property ก่อน
+ * และ restore ใน cleanup (รวมถึง cleanup รอบถัดไปถ้ารอบก่อนค้าง). spec ต้องเปิดด้วย
+ * E2E_ALLOW_PAYMENT_CONFIG=1 เพราะระหว่างทดสอบลูกค้าจริงจะเห็น QR ทดสอบ */
+var E2E_PAYMENT_BACKUP_PROP = 'E2E_PAYMENT_BACKUP_V1';
+function e2eCustomQrUrl_() {
+  return 'data:image/svg+xml;base64,' + Utilities.base64Encode(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">'
+  + '<rect width="120" height="120" fill="#fff"/><rect x="10" y="10" width="40" height="40" fill="#000"/>'
+  + '<rect x="70" y="10" width="40" height="40" fill="#000"/><rect x="10" y="70" width="40" height="40" fill="#000"/>'
+  + '<text x="60" y="66" font-size="12" text-anchor="middle">E2E</text></svg>'
+  );
+}
+
+function e2eRestorePaymentBackup_() {
+  var raw = SP.getProperty(E2E_PAYMENT_BACKUP_PROP);
+  if (!raw) return { restored:false };
+  var backup = JSON.parse(raw);
+  writePaymentConfig_(backup, backup.updated_by || 'e2e-restore');
+  SP.deleteProperty(E2E_PAYMENT_BACKUP_PROP);
+  return { restored:true, payment_mode:normalizePaymentMode_(backup.payment_mode) };
+}
+
+function e2eSetPaymentModeFixtureRpc(adminToken, mode) {
+  try {
+    e2eCheckoutRequireAdmin_(adminToken);
+    mode = normalizePaymentMode_(mode);
+    if (mode !== 'custom_qr') return { ok:false, error:'Unsupported E2E payment mode: ' + mode };
+    var current = readPaymentConfig_();
+    // เก็บค่าเดิมครั้งเดียว ถ้ามี backup ค้างจากรอบที่ล้ม แปลว่า config ตอนนี้คือค่าทดสอบ
+    if (!SP.getProperty(E2E_PAYMENT_BACKUP_PROP)) SP.setProperty(E2E_PAYMENT_BACKUP_PROP, JSON.stringify(current));
+    var next = JSON.parse(JSON.stringify(current));
+    next.payment_mode = 'custom_qr';
+    next.custom_qr_drive_id = '';
+    next.custom_qr_url = e2eCustomQrUrl_();
+    writePaymentConfig_(next, 'e2e');
+    e2eCheckoutFlush_();
+    return { ok:true, payment_mode:'custom_qr', custom_qr_url:next.custom_qr_url, has_promptpay_number:!!current.promptpay_number };
+  } catch(err) {
+    return { ok:false, error:String(err && err.message || err) };
+  }
+}
+
+function e2eRestorePaymentConfigRpc(adminToken) {
+  try {
+    e2eCheckoutRequireAdmin_(adminToken);
+    var res = e2eRestorePaymentBackup_();
+    e2eCheckoutFlush_();
+    return { ok:true, restored:res.restored, payment_mode:res.payment_mode || normalizePaymentMode_(readPaymentConfig_().payment_mode) };
   } catch(err) {
     return { ok:false, error:String(err && err.message || err) };
   }
@@ -2208,6 +2441,57 @@ function qaIntegrationSpecs_() {
       requiresRealWrite: true,
       requiresAdminToken: true,
       run: function(ctx) { qaRequireRealWrite_(ctx); return qaRunPaymentValidationFlow_(ctx); }
+    },
+    {
+      id: 'payment.mode-contract',
+      title: 'การชำระเงิน: โหมด PromptPay / อัปโหลด QR เอง',
+      area: 'payment',
+      type: 'read',
+      risk: 'high',
+      description: 'ตรวจ normalize โหมด, แถวเก่าที่ไม่มี payment_mode, OTP hash ผูกกับโหมด และ whitelist ของ cfg.payment',
+      expected: 'แถวเก่า/ค่าแปลก → promptpay; hash เปลี่ยนเมื่อเปลี่ยนโหมดหรือรูป QR; server-cfg มี payment_mode',
+      run: function() {
+        qaAssert_(normalizePaymentMode_('') === 'promptpay', 'ค่าว่างต้องเป็น promptpay');
+        qaAssert_(normalizePaymentMode_('bogus') === 'promptpay', 'ค่าแปลกต้องเป็น promptpay');
+        qaAssert_(normalizePaymentMode_('custom_qr') === 'custom_qr', 'custom_qr ต้องคงไว้');
+        var legacy = _paymentRowToObj_(['payment_config', '0812345678', 'QA', '', '', 50, 50, 25, '', '']);
+        qaAssert_(legacy.payment_mode === 'promptpay' && legacy.custom_qr_drive_id === '', 'แถวเก่า (10 คอลัมน์) ต้องอ่านเป็น promptpay', legacy);
+        var base = { promptpay_number:'0812345678', promptpay_name:'QA', qr_x:50, qr_y:50, qr_size:25 };
+        var hPp = paymentOtpPayloadHash_(Object.assign({ payment_mode:'promptpay' }, base));
+        var hCq = paymentOtpPayloadHash_(Object.assign({ payment_mode:'custom_qr' }, base));
+        var hCqFile = paymentOtpPayloadHash_(Object.assign({ payment_mode:'custom_qr', custom_qr_image:{ mode:'file' } }, base));
+        qaAssert_(hPp !== hCq, 'OTP hash ต้องเปลี่ยนเมื่อเปลี่ยนโหมด');
+        qaAssert_(hCq !== hCqFile, 'OTP hash ต้องเปลี่ยนเมื่อมีการอัปโหลดรูป QR');
+        var bundle = buildConfigWithProducts_();
+        var pay = (bundle && bundle.config && bundle.config.payment) || {};
+        qaAssert_(pay.payment_mode === 'promptpay' || pay.payment_mode === 'custom_qr', 'cfg.payment ต้องมี payment_mode', pay);
+        qaAssert_(!('updated_by' in pay), 'cfg.payment ต้องไม่หลุด updated_by', pay);
+        return { legacy: legacy, payment_mode: pay.payment_mode };
+      }
+    },
+    {
+      id: 'payment.mode-validation',
+      title: 'การชำระเงิน: โหมด QR เองต้องมีรูป QR และโหมดต้องถูกต้อง',
+      area: 'payment',
+      type: 'write',
+      risk: 'high',
+      description: 'ลองบันทึกโหมดที่ไม่รู้จัก และโหมด custom_qr พร้อมสั่งลบรูป QR',
+      expected: 'savePaymentConfig_ ต้องคืน ok=false ทั้งสองกรณีก่อนแตะ sheet/Drive',
+      requiresRealWrite: true,
+      requiresAdminToken: true,
+      run: function(ctx) {
+        qaRequireRealWrite_(ctx);
+        var token = ctx.options.adminToken;
+        var before = readPaymentConfig_();
+        var bad = qaCall_('savePaymentConfig_', [token, { payment_mode:'bitcoin' }]);
+        qaAssert_(bad && bad.ok === false, 'โหมดที่ไม่รู้จักต้องถูกปฏิเสธ', bad);
+        var noQr = qaCall_('savePaymentConfig_', [token, { payment_mode:'custom_qr', custom_qr_image:{ mode:'remove' } }]);
+        qaAssert_(noQr && noQr.ok === false, 'custom_qr ที่ไม่มีรูป QR ต้องถูกปฏิเสธ', noQr);
+        var after = readPaymentConfig_();
+        qaAssert_(after.payment_mode === before.payment_mode && after.custom_qr_drive_id === before.custom_qr_drive_id,
+          'payment config ต้องไม่เปลี่ยนหลังถูกปฏิเสธ', { before: before, after: after });
+        return { bad: bad, noQr: noQr };
+      }
     },
     {
       id: 'payment.save-config-no-otp-bypass',

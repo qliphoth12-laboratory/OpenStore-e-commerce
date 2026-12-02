@@ -200,6 +200,62 @@ async function cleanupMegaPromotionGiftFixture(page, fixture) {
   return result;
 }
 
+async function prepareUnifiedItemsFixture(page) {
+  const result = await gasRun(page, 'e2ePrepareUnifiedItemsFixtureRpc', [adminToken()]);
+  if (!result || !result.ok) {
+    throw fixtureRpcError('prepare unified items fixture', result);
+  }
+  const titles = Object.values(result.products || {}).map((product) => product.title);
+  try {
+    await waitForPreparedProducts(page, titles, result.runId);
+  } catch (err) {
+    await cleanupUnifiedItemsFixture(page, result.fixture).catch(() => {});
+    throw err;
+  }
+  return result;
+}
+
+async function inspectUnifiedItemsFixture(page, fixture) {
+  const result = await gasRun(page, 'e2eInspectUnifiedItemsFixtureRpc', [adminToken(), fixture]);
+  if (!result || !result.ok) throw new Error(`inspect unified items fixture failed: ${result && result.error}`);
+  return result;
+}
+
+async function cleanupUnifiedItemsFixture(page, fixture) {
+  if (!fixture) return;
+  const result = await gasRun(page, 'e2eCleanupUnifiedItemsFixtureRpc', [adminToken(), fixture]);
+  if (!result || !result.ok) throw new Error(`cleanup unified items fixture failed: ${result && result.error}`);
+  return result;
+}
+
+// Backdates the run's unpaid order past unpaid_hold_hours and runs the real sweep.
+// Returns the raw result so a spec can skip on { skip: true } (feature off / grace window).
+async function expireFixtureOrder(page, runId) {
+  return gasRun(page, 'e2eMutateCheckoutWarningFixtureRpc', [adminToken(), runId, 'order-expire']);
+}
+
+async function setPaymentModeFixture(page, mode) {
+  const result = await gasRun(page, 'e2eSetPaymentModeFixtureRpc', [adminToken(), mode]);
+  if (!result || !result.ok) throw fixtureRpcError(`set payment mode ${mode}`, result);
+  return result;
+}
+
+async function restorePaymentConfig(page) {
+  const result = await gasRun(page, 'e2eRestorePaymentConfigRpc', [adminToken()]);
+  if (!result || !result.ok) throw new Error(`restore payment config failed: ${result && result.error}`);
+  return result;
+}
+
+// Reads the order-view link from the storefront success popup.
+async function successOrderViewUrl(page) {
+  const frame = await waitForGoogleScriptRun(page);
+  const links = frame.locator('.swal2-popup a[href*="page=order-view"]');
+  await expect(links.first()).toBeVisible();
+  const href = await links.first().getAttribute('href');
+  if (!href) throw new Error('order-view link missing from success popup');
+  return href;
+}
+
 async function waitForPreparedProduct(page, productTitle, runId) {
   const cfg = loadE2eConfig();
   const deadline = Date.now() + cfg.fixtureVisibleTimeoutMs;
@@ -460,6 +516,14 @@ module.exports = {
   expectOrderSuccess,
   expectSwal,
   expectValidationAlert,
+  expireFixtureOrder,
+  gasRun,
+  inspectUnifiedItemsFixture,
+  cleanupUnifiedItemsFixture,
+  prepareUnifiedItemsFixture,
+  restorePaymentConfig,
+  setPaymentModeFixture,
+  successOrderViewUrl,
   fillCheckoutForm,
   getCartCount,
   incrementFirstCartItem,

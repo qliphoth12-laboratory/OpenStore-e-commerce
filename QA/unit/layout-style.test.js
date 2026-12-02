@@ -24,16 +24,16 @@ const codeText = fs.readFileSync(CODE, 'utf8');
 // Pure part of the shared script: constants + normalizer + meta + presets (no DOM).
 function loadShared() {
   const script = /<script id="sf-layouts-js">([\s\S]*?)<\/script>/.exec(layoutsText)[1];
-  const consts = ['SF_LAYOUT_STYLES', 'SF_LAYOUT_PRESET_KEYS'].map(function (name) {
+  const consts = ['SF_LAYOUT_STYLES', 'SF_LAYOUT_PRESET_KEYS', 'SF_LAYOUT_RESET_KEEP'].map(function (name) {
     const m = new RegExp('var\\s+' + name + '\\s*=\\s*\\[[\\s\\S]*?\\];').exec(script);
     if (!m) throw new Error('missing ' + name);
     return m[0];
   });
-  const fns = ['normalizeLayoutStyle', 'getLayoutMeta', 'getLayoutPreset'].map(function (n) { return extractFunctionSource(script, n); });
+  const fns = ['normalizeLayoutStyle', 'getLayoutMeta', 'getLayoutPreset', 'buildLayoutResetTheme'].map(function (n) { return extractFunctionSource(script, n); });
   const sandbox = {};
   vm.createContext(sandbox);
   vm.runInContext(consts.concat(fns).join('\n') +
-    '\nthis.normalizeLayoutStyle = normalizeLayoutStyle; this.getLayoutMeta = getLayoutMeta; this.getLayoutPreset = getLayoutPreset; this.KEYS = SF_LAYOUT_PRESET_KEYS;', sandbox);
+    '\nthis.normalizeLayoutStyle = normalizeLayoutStyle; this.getLayoutMeta = getLayoutMeta; this.getLayoutPreset = getLayoutPreset; this.buildLayoutResetTheme = buildLayoutResetTheme; this.KEYS = SF_LAYOUT_PRESET_KEYS;', sandbox);
   return sandbox;
 }
 
@@ -83,7 +83,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const editMappedTheme = new Set((editText.match(/path: 'theme\.[A-Za-z.]+'/g) || []).map(function (s) { return s.slice(13, -1); }));
 // keys the preset writes straight to SHOP.theme (no form field) or via a special field
 const NO_FIELD = new Set(['text', 'cardBorderW', 'footerBorder']);
-['cinematic', 'gallery', 'night'].forEach(function (style) {
+['classic', 'cinematic', 'gallery', 'night'].forEach(function (style) {
   t.test(style + ': has every preset key, colours are #rrggbb, opacities within 0..1', function () {
     const p = shared.getLayoutPreset(style, {});
     shared.KEYS.forEach(function (k) {
@@ -99,9 +99,45 @@ const NO_FIELD = new Set(['text', 'cardBorderW', 'footerBorder']);
 t.test('every preset key can be set from edit-store (form mapping or documented direct write)', function () {
   shared.KEYS.forEach(function (k) { assert.ok(editMappedTheme.has(k) || NO_FIELD.has(k), 'no edit-store field for theme.' + k); });
 });
-t.test('classic preset = shop defaults for the same keys', function () {
-  const p = shared.getLayoutPreset('classic', { ctaBg: '#123456', cardTitle: '#abcdef', promoCard: { saleColor: '#010203' }, unrelated: 1 });
-  eq(p, { ctaBg: '#123456', cardTitle: '#abcdef', promoCard: { saleColor: '#010203' } });
+t.test('classic preset = dark gallery (v4) with cream buttons, not the white shop defaults', function () {
+  const p = shared.getLayoutPreset('classic');
+  eq(p.bg, '#121214'); eq(p.cardBg, '#1a1a1e'); eq(p.cardOpacity, 1);
+  eq(p.navBtnText, '#fff0d1'); eq(p.navBtnBorder, '#fff2d6');
+  assert.ok(!/#d9a3b4/i.test(JSON.stringify(p)), 'no mockup pink');
+});
+t.test('reset theme = full defaults + style preset, keeps only style + background image', function () {
+  const defs = { bg: '#ffffff', accent: '#ffffff', tagStyle: 'current', brand: { logoSize: 48 }, detail: { text: '#000000' },
+    bgImage: 'https://default/bg.jpg', bgImageDriveFileId: '', bgSize: 'cover', layoutStyle: 'classic' };
+  const cur = { bg: '#123456', accent: '#ff00aa', tagStyle: 'heart', brand: { logoSize: 90 }, detail: { text: '#ff0000' }, custom: 1,
+    bgImage: 'https://shop/bg.jpg', bgImageDriveFileId: 'abc', bgSize: 'contain', layoutStyle: 'classic' };
+  const night = shared.buildLayoutResetTheme('night', defs, cur);
+  eq(night.accent, shared.getLayoutPreset('night', {}).accent);
+  eq(night.tagStyle, 'current'); eq(night.brand.logoSize, 48); eq(night.detail.text, '#000000');
+  assert.ok(!('custom' in night));
+  eq(night.bgImage, 'https://shop/bg.jpg'); eq(night.bgImageDriveFileId, 'abc'); eq(night.bgSize, 'contain');
+  eq(night.layoutStyle, 'night');
+  const classic = shared.buildLayoutResetTheme('classic', defs, cur);
+  eq(classic.accent, '#f2e5cf'); eq(classic.bg, '#121214'); eq(classic.tagStyle, 'current');
+  const noBg = shared.buildLayoutResetTheme('classic', defs, { accent: '#000' });
+  eq(noBg.bgImage, ''); eq(noBg.bgImageDriveFileId, '');
+  assert.notStrictEqual(classic.brand, defs.brand);
+});
+t.test('colour-set buttons only recolour: they never switch the layout style', function () {
+  assert.ok(!/_onLayoutStyleChange\(id\);\s*await _applyLayoutPreset/.test(editText));
+  assert.ok(/_applyLayoutPreset\(id\)/.test(editText));
+  assert.ok(/SHOP\.theme\.layoutStyle = layout;/.test(editText));
+});
+t.test('classic flat "current" badge chip also drives the product modal tag and the edit-store picker tile, and never leaks into other tiles', function () {
+  ['tag', 'sale'].forEach(function (k) {
+    const page = k === 'tag' ? ':is(.product-card:not(.badge-mini), .pdm-tag-slot)' : '.product-card:not(.badge-mini)';
+    const sel = ':is(html[data-layout="classic"][data-' + k + '-style="current"] ' + page + ', html[data-layout="classic"] .badge-style-scope[data-' + k + '-style="current"] .product-card)';
+    assert.ok(layoutsText.includes(sel), k);
+    assert.ok(!layoutsText.includes('html[data-layout="classic"][data-' + k + '-style="current"] .product-card .'), k + ' unscoped');
+  });
+});
+t.test('no gift announcement bar or classic profile gift note in any style', function () {
+  [layoutsText, indexText, editText].forEach(function (text) { assert.ok(!/sfAnnounce|sfl-announce/.test(text)); });
+  [layoutsText, indexText, editText].forEach(function (text) { assert.ok(!/sfClassicGift|sfl-classic-gift|_sflAnnounce/.test(text)); });
 });
 t.test('preset is a fresh copy (mutating it does not leak)', function () {
   const a = shared.getLayoutPreset('night', {});
@@ -163,7 +199,7 @@ t.test('switching all styles moves the same profile and classic restores its hom
   vm.createContext(sandbox);
   vm.runInContext('var _sfl = { cur: null, ph: null };\n' +
     ['normalizeLayoutStyle', '_sflSlot', '_sflPlaceProfile', 'applyLayoutStyle'].map(n => extractFunctionSource(script, n)).join('\n') +
-    '\nfunction _sflObserve() {} function _sflLoadSerif() {} function _sflAnnounce() {}' +
+    '\nfunction _sflObserve() {} function _sflLoadSerif() {}' +
     '\nthis.apply = applyLayoutStyle; this.state = _sfl;', sandbox);
   [['cinematic', about.container], ['gallery', bar.container], ['night', hero], ['classic', home]].forEach(function (pair) {
     sandbox.apply(pair[0], { bannerCropBottom: true });
@@ -196,8 +232,11 @@ t.test('GAS scriptlets: shared include has none; every <?= ?>/<?!= ?> in index/e
     }
   });
 });
-t.test('classic hides the header brand (shop name + logo live in the profile box)', function () {
-  assert.ok(/html\[data-layout="classic"\] \.sf-nav-brand \{ display: none; \}/.test(layoutsText));
+t.test('classic shows the shop name in a solid header above the banner (logo stays in the profile box)', function () {
+  assert.ok(!/html\[data-layout="classic"\] \.sf-nav-brand \{ display: none; \}/.test(layoutsText));
+  assert.ok(/html\[data-layout="classic"\] \.sf-nav-brand img \{ display: none; \}/.test(layoutsText));
+  assert.ok(/html\[data-layout="classic"\] \.profile-banner \{ margin-top: 0; \}/.test(layoutsText));
+  assert.ok(!/classic"\] \.sf-nav-brand::before/.test(layoutsText), 'no diamond before the shop name');
 });
 t.test('layout CSS never relies on :not([data-layout]) (raw template value must fall back to classic)', function () {
   const css = /<style id="sf-layouts">([\s\S]*?)<\/style>/.exec(layoutsText)[1];
