@@ -5,7 +5,7 @@
        cinematic = แบนเนอร์เต็มจอ ตัวอักษรมีเชิง โปรไฟล์เป็นส่วน "เกี่ยวกับร้าน" ท้ายหน้า
        gallery   = สว่าง เรียบ แบนเนอร์อยู่ในกรอบมน แถบประกาศของแถม + แถบคำอธิบายร้าน
        night     = ธีมมืด แบนเนอร์ใช้รูปพื้นหลังร้าน โปรไฟล์อยู่ล่างแบนเนอร์
-     ใช้ร่วมกันโดย index.html และ edit-store.html ผ่านแท็ก include('storefront-layouts') ของ GAS (ห้ามเขียนแท็ก scriptlet ในไฟล์นี้)
+     ใช้ร่วมกันโดย index.html และ edit-store.html ผ่านแท็ก include_('storefront-layouts') ของ GAS (ห้ามเขียนแท็ก scriptlet ในไฟล์นี้)
      กติกา: สีทั้งหมดมาจากตัวแปรที่ applyTheme ตั้ง (ตั้งค่าได้ใน edit-store) — ไฟล์นี้กำหนดแค่การจัดวาง
      selector ระบุชื่อสไตล์ตรง ๆ เสมอ (ไม่ใช้ :not) เพราะตอนเปิดไฟล์ดิบ data-layout ยังเป็นข้อความ template
      =========================================================================== */
@@ -35,7 +35,6 @@
   @media (min-width: 768px) and (max-width: 991.98px) {
     html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) #productGrid > .col { flex: 0 0 33.3333%; max-width: 33.3333%; }
   }
-  html:is([data-layout="cinematic"], [data-layout="gallery"], [data-layout="night"]) .product-card h3 { min-height: 0; }
 
   /* Classic: ชื่อร้าน + โลโก้อยู่ในกล่องโปรไฟล์แล้ว — ไม่ซ้ำบน header */
   html[data-layout="classic"] .sf-nav-brand { display: none; }

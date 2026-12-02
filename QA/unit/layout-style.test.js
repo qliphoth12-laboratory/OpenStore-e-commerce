@@ -113,7 +113,7 @@ t.test('preset is a fresh copy (mutating it does not leak)', function () {
 t.section('wiring');
 t.test('index.html and edit-store.html include the shared file and do not redefine it', function () {
   [indexText, editText].forEach(function (text, i) {
-    assert.ok(/<\?!=\s*include\('storefront-layouts'\)\s*\?>/.test(text), ['index', 'edit-store'][i] + ' missing include');
+    assert.ok(/<\?!=\s*include_\('storefront-layouts'\)\s*\?>/.test(text), ['index', 'edit-store'][i] + ' missing include');
     assert.ok(!/function\s+normalizeLayoutStyle\s*\(/.test(text), ['index', 'edit-store'][i] + ' redefines normalizeLayoutStyle');
   });
 });

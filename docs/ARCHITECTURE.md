@@ -242,6 +242,7 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 | `tracking_json` | tracking result/cache เข้ารหัส at rest |
 | `fulfillment_shipping_json` | บริษัทขนส่งจริงที่ร้านใช้จัดส่ง (แยกจากที่ลูกค้าเลือก) — plaintext, ไม่มี PII |
 | `order_discount_json` | snapshot ส่วนลดระดับทั้งออเดอร์ เช่น promotion id, ชื่อ, type, value และจำนวนเงินที่หัก |
+| `token_lookup` | SHA-256 hex ของ token (plaintext ได้เพราะ token สุ่ม 256-bit) — index ให้ `validateOrderToken_` หาแถวด้วย TextFinder ครั้งเดียวแทนการ decrypt ทุกแถว; ไม่ผูกกับ encryption key จึงไม่ต้องคำนวณใหม่ตอน key rotation |
 
 ### `store`
 
@@ -431,6 +432,10 @@ scope สำคัญ:
 - tracking lookup
 
 token มี `token_expires_at` และถูกเก็บแบบ encrypted at rest ใน `orders`
+
+การค้นหา token: `_findOrderRowIdxByToken_` ค้น `token_lookup` ด้วย TextFinder แล้ว decrypt แถวที่เจอแถวเดียวเพื่อยืนยัน; order เก่าที่ยังไม่มี `token_lookup` จะ fallback decrypt เฉพาะแถวที่ว่างและ backfill ให้เมื่อเจอ — หลัง deploy ให้รัน `migrateOrderTokenLookup_()` จาก GAS editor ครั้งเดียว
+
+อัปโหลดสลิป (`uploadSlipRpc`): นับทุกครั้งที่อัป 3 ครั้ง/10 นาทีต่อ order และสูงสุด 5 ครั้งตลอดอายุ order (นับจาก history `kind:'slip_upload'`); อัปใหม่แล้ว trash สลิปเดิม; เขียนสถานะภายใต้ script lock และตรวจสถานะซ้ำ — order ที่ถูกยกเลิกอัตโนมัติคืน `ORDER_EXPIRED`
 
 ### Admin Order Management
 
@@ -697,6 +702,7 @@ RPC / page beacon
 trigger ทุก 1 นาที ทำงานเบื้องหลัง:
 
 - sync/rebuild product snapshot ถ้า stale
+- ยกเลิก order ค้างจ่ายที่เกินเวลา (`sweepExpiredUnpaidOrders_`) — site config `unpaid_hold_hours` (default 24, 0 = ปิด); deadline = `max(created_at, UNPAID_HOLD_SINCE) + hours` (`UNPAID_HOLD_SINCE` ใน Script Properties ถูก stamp ตอน sweep ครั้งแรก เพื่อให้ order เก่าได้เวลาเต็ม); ไม่เกิน 20 order/รอบ, ตรวจสถานะซ้ำภายใต้ script lock แล้ว `_changeOrderStock_(items,'restore')` คืนสินค้า/SKU/ของแถม → status `cancelled` + history `{auto:true}`; `getOrderByTokenRpc` คืน `payment_due_at` / `auto_cancelled` ให้ order-view แสดง
 - flush activity log queue ไป Drive
 - cleanup log archive ตาม retention
 

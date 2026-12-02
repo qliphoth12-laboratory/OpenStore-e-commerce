@@ -118,7 +118,7 @@
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
 <style>
 /* Page-specific visual refinements; behavior and copy remain in place. */
 #tablePanel {
@@ -3394,7 +3394,7 @@
     if (!products.length) { list.innerHTML = '<div class="text-muted text-center py-4 small">ไม่พบสินค้า</div>'; return; }
     list.innerHTML = products.map(function(p) {
       var thumb = (p.image_drive_file_id || p.image_url)
-        ? '<img data-stock-drive="' + (p.image_drive_file_id||'') + '" data-stock-url="' + (p.image_url||'') + '" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0;background:var(--surface-subtle)">'
+        ? '<img data-stock-drive="' + escHtml(p.image_drive_file_id||'') + '" data-stock-url="' + escHtml(p.image_url||'') + '" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0;background:var(--surface-subtle)">'
         : '<div style="width:64px;height:64px;border-radius:10px;background:var(--surface-subtle);flex-shrink:0"></div>';
       var prodStock = (p.stock !== undefined && p.stock !== null) ? p.stock : -1;
       var stockVal = prodStock === -1 ? '' : prodStock;
@@ -3425,16 +3425,16 @@
       if (!skuRows.length) (p.variants || []).forEach(function(g) {
         if (!(g.options && g.options.length)) return;
         variantsHtml += '<div class="mt-2 ps-2 border-start border-2" style="border-color:var(--border)!important">';
-        variantsHtml += '<div class="text-muted small mb-1" style="font-size:12px">' + g.name + '</div>';
+        variantsHtml += '<div class="text-muted small mb-1" style="font-size:12px">' + escHtml(g.name) + '</div>';
         variantsHtml += '<div class="d-flex flex-wrap gap-2">';
         g.options.forEach(function(o) {
           var oStock = (o.stock !== undefined && o.stock !== null) ? Number(o.stock) : -1;
           var oVal = oStock === -1 ? '' : oStock;
           if (oStock === -1) variantHasInfinite = true; else variantTotal += oStock;
           variantsHtml += '<div class="d-flex align-items-center gap-1" style="font-size:.8rem">';
-          variantsHtml += '<span style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + o.label + '</span>';
+          variantsHtml += '<span style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escHtml(o.label) + '</span>';
           variantsHtml += '<div class="input-group input-group-sm" style="width:90px">';
-          variantsHtml += '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + oVal + '" data-pid="' + p.id + '" data-field="variant" data-label="' + o.label.replace(/"/g,'&quot;') + '">';
+          variantsHtml += '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + escHtml(String(oVal)) + '" data-pid="' + escHtml(p.id) + '" data-field="variant" data-label="' + escHtml(o.label) + '">';
           variantsHtml += '<span class="input-group-text" style="font-size:12px;padding:2px 5px">ชิ้น</span>';
           variantsHtml += '</div></div>';
         });
@@ -3446,7 +3446,7 @@
         mainStockHtml =
           '<span class="text-muted small" style="flex-shrink:0">สินค้าหลัก:</span>' +
           '<div class="input-group input-group-sm" style="width:110px">' +
-          '<input type="text" class="form-control form-control-sm" value="' + totalText + '" data-pid="' + p.id + '" data-field="product" readonly disabled style="background:var(--surface-subtle);color:var(--ink-muted);cursor:default">' +
+          '<input type="text" class="form-control form-control-sm" value="' + totalText + '" data-pid="' + escHtml(p.id) + '" data-field="product" readonly disabled style="background:var(--surface-subtle);color:var(--ink-muted);cursor:default">' +
           '<span class="input-group-text" style="font-size:12px;padding:2px 5px">ชิ้น</span>' +
           '</div>' +
           '<span class="text-muted" style="font-size:12px">(ผลรวม variant)</span>';
@@ -3454,7 +3454,7 @@
         mainStockHtml =
           '<span class="text-muted small" style="flex-shrink:0">สินค้าหลัก:</span>' +
           '<div class="input-group input-group-sm" style="width:110px">' +
-          '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + stockVal + '" data-pid="' + p.id + '" data-field="product">' +
+          '<input type="number" min="-1" step="1" placeholder="∞" class="form-control form-control-sm" value="' + escHtml(String(stockVal)) + '" data-pid="' + escHtml(p.id) + '" data-field="product">' +
           '<span class="input-group-text" style="font-size:12px;padding:2px 5px">ชิ้น</span>' +
           '</div>' +
           '<span class="text-muted" style="font-size:12px">(-1 หรือว่าง = ไม่จำกัด)</span>';
@@ -3463,7 +3463,7 @@
         '<div class="d-flex align-items-center gap-3">' +
         thumb +
         '<div class="flex-grow-1 min-width-0">' +
-        '<div class="fw-semibold" style="font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + p.title + '</div>' +
+        '<div class="fw-semibold" style="font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escHtml(p.title) + '</div>' +
         '<div class="d-flex align-items-center gap-2 mt-1">' +
         mainStockHtml +
         '</div>' +

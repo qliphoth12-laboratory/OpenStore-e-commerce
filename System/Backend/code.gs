@@ -539,7 +539,10 @@ function normalizeSaleBadgeStyle_(v) {
   return normalizeTagStyle_(v);
 }
 
-function include(filename) {
+// Server-side only: called from template scriptlets (include_('admin-shared')).
+// The trailing underscore keeps it off google.script.run, which previously let
+// anyone fetch the raw source of any HTML file in the project.
+function include_(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
 }
 
@@ -868,7 +871,7 @@ function getSiteConfigTs_() {
 // Owner-only escape hatch for debug/recovery — writes raw site config JSON with
 // NO schema validation. The `payment` key is stripped before writing because
 // payment data lives in its own sheet and must only be mutated via
-// savePaymentConfigRpc (which is OTP-gated). Not called by any UI page; intended
+// verifyPaymentOtpAndSaveRpc → savePaymentConfig_ (OTP-gated). Not called by any UI page; intended
 // for manual use from the Apps Script editor. Every call is logged for audit.
 function setSiteConfigJsonForce(token, json) {
   var sess = requireOwner_(token);
@@ -902,6 +905,7 @@ function getDefaultSiteConfig_() {
     promptpay_number: "",
     promptpay_account_name: "",
     order_token_expires_days: 120,
+    unpaid_hold_hours: 24, // order ที่ยังไม่ชำระเกินกี่ชั่วโมงจะถูกยกเลิกอัตโนมัติ + คืนสต็อก (0 = ปิด)
     mascotSize: 300,
     mascotDisplayMode: "fullwidth",
     contact_platforms: ["facebook", "line", "twitter"],
@@ -1184,10 +1188,11 @@ function publishSiteConfig(token, obj) {
   return writeSiteConfig_(JSON.stringify(merged));
 }
 
-function savePaymentConfigRpc(token, payload) {
-  // Owner-only: the OTP flow (verifyPaymentOtpAndSaveRpc) already passes the owner
-  // token through; any direct caller must satisfy the same trust level. Non-owner
-  // admins cannot redirect PromptPay payments by calling this RPC directly.
+function savePaymentConfig_(token, payload) {
+  // Private (trailing underscore → google.script.run cannot call it). The only
+  // client entry point is verifyPaymentOtpAndSaveRpc, so a stolen owner session
+  // token alone can no longer redirect PromptPay payments without the email OTP.
+  // The owner check stays as defence in depth.
   const sess = requireOwner_(token);
   if (!sess) return { ok: false, error: 'เฉพาะเจ้าของระบบเท่านั้น' };
   try {
@@ -1226,7 +1231,7 @@ function savePaymentConfigRpc(token, payload) {
     var __pcResult = writePaymentConfig_(merged, sess.email || '');
     if (__pcResult && __pcResult.ok) {
       enqueueLog_('payment.config.update', { category:['configuration'], type:['change'],
-        outcome:'success', route:'payment', rpc:'savePaymentConfigRpc',
+        outcome:'success', route:'payment', rpc:'verifyPaymentOtpAndSaveRpc',
         userId:sess.userId, sessionId:token,
         meta:{ has_promptpay: !!merged.promptpay_number } }, sess.logCtx);
     }
@@ -1608,7 +1613,7 @@ function verifyPaymentOtpAndSaveRpc(token, otp, payload) {
       return null;
     });
     if (!otpResult.ok) return { ok:false, error:otpResult.error };
-    return savePaymentConfigRpc(token, payload);
+    return savePaymentConfig_(token, payload);
   } catch(err) { return { ok:false, error:String(err) }; }
 }
 
@@ -2681,6 +2686,72 @@ function uploadValidatedImage_(base64, filename, contentType, folderId, makePubl
 // Scopes: 'read_full', 'read_status', 'upload_slip', 'read_slip', 'tracking'
 // Returns { ok:true, sh, rowNo, row, record, tokenStr }
 //      or { ok:false, error:string, code:string }
+/* ---------- Order token lookup index ----------
+ * The token cell is encrypted with a random IV, so it cannot be searched
+ * directly; scanning meant decrypting every row on every request (a cheap
+ * CPU/quota DoS with random tokens). `token_lookup` stores SHA-256(token):
+ * deterministic, so Sheets' TextFinder finds the row in one call, and safe to
+ * store in clear because the token is 256 random bits (not reversible or
+ * guessable). It needs no key, so key rotation leaves it valid. */
+function orderTokenLookupHash_(token) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token || ''), Utilities.Charset.UTF_8);
+  return bytes.map(function(b){ return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+// 0-based data-row index of the order holding `tokenStr`, or -1.
+function _findOrderRowIdxByToken_(sh, lastRow, tokenStr) {
+  var tokenColIdx  = ORDER_COLS.indexOf('token') + 1;
+  var lookupColIdx = ORDER_COLS.indexOf('token_lookup') + 1;
+  var numRows = lastRow - 1;
+  if (numRows < 1) return -1;
+  var hasLookupCol = sh.getLastColumn() >= lookupColIdx;
+  var hash = orderTokenLookupHash_(tokenStr);
+  if (hasLookupCol) {
+    var cell = sh.getRange(2, lookupColIdx, numRows, 1)
+      .createTextFinder(hash).matchEntireCell(true).findNext();
+    if (cell) {
+      // Confirm against the encrypted token (one decrypt) — never trust the index alone.
+      var rowNo = cell.getRow();
+      if (decryptOrderTokenCell_(String(sh.getRange(rowNo, tokenColIdx).getValue() || '')) === tokenStr) return rowNo - 2;
+    }
+  }
+  // Fallback for orders created before the index existed: decrypt only rows
+  // whose token_lookup is still empty, and backfill the hit so it is O(1) next time.
+  var tokens  = sh.getRange(2, tokenColIdx, numRows, 1).getValues();
+  var lookups = hasLookupCol ? sh.getRange(2, lookupColIdx, numRows, 1).getValues() : null;
+  for (var i = 0; i < tokens.length; i++) {
+    if (lookups && String(lookups[i][0] || '')) continue;
+    if (decryptOrderTokenCell_(String(tokens[i][0] || '')) === tokenStr) {
+      if (hasLookupCol) { try { sh.getRange(i + 2, lookupColIdx).setValue(hash); } catch(_) {} }
+      return i;
+    }
+  }
+  return -1;
+}
+
+// One-off migration — run from the Apps Script editor after deploying.
+// Fills token_lookup for every existing order (batched writes). Safe to re-run.
+function migrateOrderTokenLookup_() {
+  var sh = sheetOrders_();   // also appends the token_lookup header if missing
+  var n = sh.getLastRow();
+  if (n < 2) return { ok:true, filled:0 };
+  var tokenColIdx  = ORDER_COLS.indexOf('token') + 1;
+  var lookupColIdx = ORDER_COLS.indexOf('token_lookup') + 1;
+  var tokens  = sh.getRange(2, tokenColIdx, n - 1, 1).getValues();
+  var lookups = sh.getRange(2, lookupColIdx, n - 1, 1).getValues();
+  var filled = 0;
+  for (var i = 0; i < tokens.length; i++) {
+    if (String(lookups[i][0] || '')) continue;
+    var plain = decryptOrderTokenCell_(String(tokens[i][0] || ''));
+    if (!plain || plain.indexOf('enc:') === 0) continue; // empty or undecryptable
+    lookups[i][0] = orderTokenLookupHash_(plain);
+    filled++;
+  }
+  if (filled) sh.getRange(2, lookupColIdx, n - 1, 1).setValues(lookups);
+  Logger.log('[MIGRATE] token_lookup filled: ' + filled);
+  return { ok:true, filled:filled };
+}
+
 function validateOrderToken_(rawToken, opts) {
   var o     = opts || {};
   var scope = String(o.scope || 'read_full');
@@ -2700,16 +2771,7 @@ function validateOrderToken_(rawToken, opts) {
   if (n < 2) { recordFailedAttempt_(rateKey, maxRate, rateWin); return { ok:false, error:'ไม่พบคำสั่งซื้อ', code:'NOT_FOUND' }; }
   var tokenColIdx = ORDER_COLS.indexOf('token') + 1;
   if (sh.getLastColumn() < tokenColIdx) { recordFailedAttempt_(rateKey, maxRate, rateWin); return { ok:false, error:'ไม่พบคำสั่งซื้อ', code:'NOT_FOUND' }; }
-  var tokens = sh.getRange(2, tokenColIdx, n - 1, 1).getValues()
-                 .map(function(r){ return String(r[0] || ''); });
-  var idx = -1;
-  for (var tiEnc = 0; tiEnc < tokens.length; tiEnc++) {
-    var storedToken = decryptOrderTokenCell_(tokens[tiEnc]);
-    if (storedToken === tokenStr) {
-      idx = tiEnc;
-      break;
-    }
-  }
+  var idx = _findOrderRowIdxByToken_(sh, n, tokenStr);
   // Only count failed lookups toward rate limit (brute-force protection, not legitimate reads)
   if (idx < 0) { recordFailedAttempt_(rateKey, maxRate, rateWin); return { ok:false, error:'ไม่พบคำสั่งซื้อ', code:'NOT_FOUND' }; }
 
@@ -2735,6 +2797,9 @@ function validateOrderToken_(rawToken, opts) {
     // or has an unapproved slip. Block approved/shipped/delivered/cancelled and any
     // unknown status so a leaked token cannot move a downstream order back to 'paid'.
     if (status !== 'unpaid' && status !== 'paid') {
+      if (_isAutoCancelledOrder_(record)) {
+        return { ok:false, error:'คำสั่งซื้อหมดเวลาชำระเงินแล้ว กรุณาติดต่อร้านค้า', code:'ORDER_EXPIRED' };
+      }
       return { ok:false, error:'ไม่สามารถอัปโหลดสลิปได้ เนื่องจากคำสั่งซื้อนี้ถูกดำเนินการแล้ว', code:'STATUS_LOCKED' };
     }
   } else if (scope === 'read_slip') {
@@ -2863,7 +2928,10 @@ function stripControlChars_(value) {
  * Returns Thai error string if value contains HTML-like tags; null if clean.
  */
 function rejectHtmlTags_(value, fieldName) {
-  if (/<[a-zA-Z\/!][^>]*>/.test(String(value))) {
+  // No closing '>' required: browsers close an unterminated tag with the next
+  // '>' in the surrounding markup, so '<img src=x onerror=…' alone is enough to
+  // inject. Plain-text '<' (e.g. "ราคา < 100", "a<3") stays allowed.
+  if (/<[a-zA-Z\/!?]/.test(String(value))) {
     return (fieldName || 'ฟิลด์') + ': ไม่อนุญาตให้ใช้ HTML tags';
   }
   return null;
@@ -4471,9 +4539,141 @@ function devResetSetupFlag_() {
 }
 function tickSync(){
   syncSnapIfStale_();
+  try { sweepExpiredUnpaidOrders_(); } catch(e){ try { Logger.log('[AUTO_CANCEL] sweep failed: ' + e); } catch(_){} }
   try { processLogQueue_(); }  catch(_){}
   try { cleanupLogArchive_(); } catch(_){}
 }
+
+/* ---------- Unpaid-order expiry (auto-cancel + restock) ----------
+ * An order that stays 'unpaid' longer than site config `unpaid_hold_hours`
+ * (default 24, 0 = off) is cancelled by tickSync and its stock (products,
+ * SKUs, active gifts) is returned. Without this, anyone could "buy" the whole
+ * inventory with fake unpaid orders and keep it locked forever.
+ *
+ * Grace for existing data: the clock starts at max(created_at, UNPAID_HOLD_SINCE).
+ * UNPAID_HOLD_SINCE is stamped the first time the sweep runs with the feature on,
+ * so orders that were already old at deploy time get a full window. */
+var UNPAID_HOLD_SINCE_PROP   = 'UNPAID_HOLD_SINCE';
+var UNPAID_HOLD_DEFAULT_HRS  = 24;
+var UNPAID_SWEEP_MAX_PER_RUN = 20;
+
+// Hours from site config; undefined/invalid → default, 0 → feature off.
+function getUnpaidHoldHours_(cfg) {
+  var v = cfg ? cfg.unpaid_hold_hours : undefined;
+  if (v === undefined || v === null || v === '') return UNPAID_HOLD_DEFAULT_HRS;
+  var n = Number(v);
+  if (!isFinite(n) || n < 0) return UNPAID_HOLD_DEFAULT_HRS;
+  return n;
+}
+
+// Pure: payment deadline (ms) for an order, or 0 when there is none
+// (feature off, or created_at unreadable — never cancel on bad data).
+function computePaymentDueAtMs_(createdAt, holdHours, sinceIso) {
+  if (!(holdHours > 0)) return 0;
+  var createdMs = createdAt ? new Date(String(createdAt)).getTime() : NaN;
+  if (!isFinite(createdMs) || createdMs <= 0) return 0;
+  var sinceMs = sinceIso ? new Date(String(sinceIso)).getTime() : NaN;
+  var startMs = isFinite(sinceMs) ? Math.max(createdMs, sinceMs) : createdMs;
+  return startMs + holdHours * 3600000;
+}
+
+// Payment deadline as ISO for display ('' when none). Read-only: never stamps
+// UNPAID_HOLD_SINCE — before the first sweep the grace start is "now".
+// Sheets may auto-convert an ISO string cell into a Date object.
+function _cellIso_(v) { return (v instanceof Date) ? v.toISOString() : v; }
+
+function getPaymentDueAtIso_(createdAt) {
+  var hours = getUnpaidHoldHours_(readSiteConfig_());
+  var since = SP.getProperty(UNPAID_HOLD_SINCE_PROP) || nowISO_();
+  var ms = computePaymentDueAtMs_(createdAt, hours, since);
+  return ms ? new Date(ms).toISOString() : '';
+}
+
+function sweepExpiredUnpaidOrders_() {
+  var hours = getUnpaidHoldHours_(readSiteConfig_());
+  if (!(hours > 0)) return { ok:true, cancelled:0, disabled:true };
+  var since = SP.getProperty(UNPAID_HOLD_SINCE_PROP);
+  if (!since) { since = nowISO_(); SP.setProperty(UNPAID_HOLD_SINCE_PROP, since); }
+  if (checkRotateLock_()) return { ok:true, cancelled:0, skipped:'rotate_lock' };
+
+  var sh = sheetOrders_();
+  var n  = sh.getLastRow();
+  if (n < 2) return { ok:true, cancelled:0 };
+  var statusCol  = ORDER_COLS.indexOf('status') + 1;
+  var createdCol = ORDER_COLS.indexOf('created_at') + 1;
+  var itemsCol   = ORDER_COLS.indexOf('items_json') + 1;
+  var histCol    = ORDER_COLS.indexOf('status_history_json') + 1;
+  var updCol     = ORDER_COLS.indexOf('updated_at') + 1;
+  var idCol      = ORDER_COLS.indexOf('order_id') + 1;
+
+  // Cheap pre-scan without the lock: order_id, created_at, updated_at, status
+  // are the first four columns.
+  var nowMs = Date.now();
+  var scan = sh.getRange(2, 1, n - 1, statusCol).getValues();
+  var candidateIds = [];
+  for (var i = 0; i < scan.length && candidateIds.length < UNPAID_SWEEP_MAX_PER_RUN; i++) {
+    var st = String(scan[i][statusCol - 1] || '').toLowerCase();
+    if (st !== 'unpaid') continue;
+    var due = computePaymentDueAtMs_(_cellIso_(scan[i][createdCol - 1]), hours, since);
+    if (due && nowMs > due && scan[i][idCol - 1]) candidateIds.push(String(scan[i][idCol - 1]));
+  }
+  if (!candidateIds.length) return { ok:true, cancelled:0 };
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { ok:true, cancelled:0, skipped:'busy' };
+  var snapshotUpdates = [];
+  var cancelledIds = [];
+  try {
+    // Rows can move if an admin deleted orders between the scan and the lock,
+    // so re-locate each candidate by id and re-check it under the lock.
+    var ids = sh.getRange(2, idCol, sh.getLastRow() - 1, 1).getValues();
+    candidateIds.forEach(function(orderId) {
+      var rowNo = -1;
+      for (var k = 0; k < ids.length; k++) { if (String(ids[k][0]) === orderId) { rowNo = k + 2; break; } }
+      if (rowNo < 0) return;
+      // Re-check under the lock: a slip upload may have moved it to 'paid'.
+      var status = String(sh.getRange(rowNo, statusCol).getValue() || '').toLowerCase();
+      if (status !== 'unpaid') return;
+      var dueMs = computePaymentDueAtMs_(_cellIso_(sh.getRange(rowNo, createdCol).getValue()), hours, since);
+      if (!dueMs || Date.now() <= dueMs) return;
+
+      var items;
+      try { items = JSON.parse(String(sh.getRange(rowNo, itemsCol).getValue() || '[]')); } catch(_) { items = []; }
+      var res = _changeOrderStock_(items, 'restore');
+      if (!res || !res.ok) return;
+      var history;
+      try { history = JSON.parse(String(sh.getRange(rowNo, histCol).getValue() || '[]')); } catch(_) { history = []; }
+      if (!Array.isArray(history)) history = [];
+      var now = nowISO_();
+      history.push({ status:'cancelled', timestamp:now, auto:true,
+                     note:'ยกเลิกอัตโนมัติ: ไม่ชำระเงินภายใน ' + hours + ' ชั่วโมง' });
+      try {
+        sh.getRange(rowNo, updCol).setValue(now);
+        sh.getRange(rowNo, statusCol).setValue('cancelled');
+        sh.getRange(rowNo, histCol).setValue(JSON.stringify(history));
+      } catch (writeErr) {
+        // Status not written → put the stock back so inventory matches 'unpaid'.
+        try {
+          var rb = _changeOrderStock_(items, 'deduct');
+          if (rb && rb.snapshotUpdates) snapshotUpdates = snapshotUpdates.concat(rb.snapshotUpdates);
+        } catch(_) {}
+        return;
+      }
+      snapshotUpdates = snapshotUpdates.concat(res.snapshotUpdates || []);
+      cancelledIds.push(orderId);
+    });
+  } finally {
+    try { lock.releaseLock(); } catch(_) {}
+    try { if (snapshotUpdates.length) _patchSnapshotStock_(snapshotUpdates); } catch(_) {}
+  }
+  cancelledIds.forEach(function(orderId) {
+    enqueueLog_('order.auto_cancel', { category:['order'], type:['change'], outcome:'success',
+      route:'system', rpc:'tickSync',
+      meta:{ order_id_hash: hashForLog_(orderId, 'o_'), order_status:'cancelled', hold_hours: hours } }, null);
+  });
+  return { ok:true, cancelled: cancelledIds.length };
+}
+
 function adminResyncSnapshot(token){ if (!requireAdmin_(token)) return { ok: false, error: 'AUTH_REQUIRED' }; rebuildSnap_(); return {ok:true}; }
 function adminDeactivateOrphanedProductsRpc(token) {
   var _sess = requireAdmin_(token);
@@ -4514,7 +4714,8 @@ const ORDER_COLS = [
   'customer_notes','shipping_fee','subtotal','total','shipping_method_id',
   'items_json','status_history_json','shipping_info_json',
   'customer_contact','token','slip_drive_file_id','token_expires_at',
-  'tracking_json','fulfillment_shipping_json','order_discount_json'
+  'tracking_json','fulfillment_shipping_json','order_discount_json',
+  'token_lookup'   // SHA-256 hex of the plaintext token — O(1) lookup index (see orderTokenLookupHash_)
 ];
 
 function sheetOrders_() {
@@ -6722,7 +6923,8 @@ function submitOrderRpc(payload) {
             JSON.stringify(d2.shippingArr),
             encPii.customer_contact, encryptOrderToken_(d2.token), '', tokenExpiresAt,
             '', '', // tracking_json, fulfillment_shipping_json (set later when shipped)
-            JSON.stringify(d2.orderDiscount || null)
+            JSON.stringify(d2.orderDiscount || null),
+            orderTokenLookupHash_(d2.token)
           ]);
           appendedOrderIds.push(d2.orderId);
         }
@@ -7089,6 +7291,10 @@ function getOrderByTokenRpc(token) {
     // Never expose internal-only fulfillment fields (reason, changed_by, previous company)
     // to the customer — keep only the customer-safe "will ship via X" subset.
     record.fulfillment_shipping = _customerSafeFulfillment_(record.fulfillment_shipping);
+    // Payment deadline for unpaid orders (auto-cancel), '' when none/feature off.
+    record.payment_due_at = String(record.status || '') === 'unpaid'
+      ? getPaymentDueAtIso_(record.created_at) : '';
+    record.auto_cancelled = _isAutoCancelledOrder_(record);
     enqueueLog_('order.view.token.success', { category:['order'], type:['access'],
       outcome:'success', route:'order-view', rpc:'getOrderByTokenRpc',
       meta:{ order_id_hash: hashForLog_(record.order_id, 'o_') } }, null);
@@ -7110,38 +7316,108 @@ function getOrderStatusByTokenRpc(token) {
 }
 
 // Customer uploads payment slip — auto-advances status to 'paid'
+var SLIP_UPLOAD_NOTE        = 'ลูกค้าอัปโหลดสลิปชำระเงิน';
+var SLIP_UPLOAD_MAX_TOTAL   = 5;    // uploads per order, lifetime
+var SLIP_UPLOAD_RATE_MAX    = 3;    // uploads per order per window
+var SLIP_UPLOAD_RATE_WINDOW = 600;  // seconds
+var RATE_SLIP_UP_PREFIX     = 'RATE_SLIP_UP_';
+
+// Lifetime slip uploads recorded in status history (entries before `kind`
+// existed are recognised by their note).
+function _countSlipUploads_(history) {
+  return (Array.isArray(history) ? history : []).filter(function(h) {
+    return h && (h.kind === 'slip_upload' || h.note === SLIP_UPLOAD_NOTE);
+  }).length;
+}
+
+// Was this order cancelled by the unpaid-expiry sweep (latest history entry)?
+function _isAutoCancelledOrder_(record) {
+  if (!record || String(record.status || '') !== 'cancelled') return false;
+  var hist = Array.isArray(record.status_history) ? record.status_history : [];
+  var last = hist.length ? hist[hist.length - 1] : null;
+  return !!(last && last.status === 'cancelled' && last.auto === true);
+}
+
 function uploadSlipRpc(token, base64, filename, contentType) {
   if (checkRotateLock_()) return { ok:false, error:'ROTATE_LOCK' };
   try {
     if (!base64) return { ok:false, error:'ข้อมูลไม่ครบถ้วน' };
     assertConfig_();
     var vt = validateOrderToken_(token, { scope:'upload_slip', maxRate:10, rateWindow:60 });
-    if (!vt.ok) return { ok:false, error:vt.error };
+    if (!vt.ok) return { ok:false, error:vt.error, code:vt.code };
     const sh = vt.sh;
-    const rowNo = vt.rowNo;
-    const statusColIdx = ORDER_COLS.indexOf('status') + 1;
-    const slipFolderId = getFolderIdCached_(FOLDER_SLIP);
     const orderId = vt.record.order_id || '';
-    const slipFilename = (orderId || ('slip-' + Date.now())) + '.jpg';
+    if (!orderId) return { ok:false, error:'ไม่พบคำสั่งซื้อ' };
+
+    // Every valid-token upload counts (validateOrderToken_ only rate-limits bad
+    // tokens), and each order has a lifetime cap — together they bound how much
+    // Drive storage one order (or a script holding its link) can consume.
+    if (_countSlipUploads_(vt.record.status_history) >= SLIP_UPLOAD_MAX_TOTAL) {
+      return { ok:false, error:'อัปโหลดสลิปครบจำนวนที่กำหนดแล้ว กรุณาติดต่อร้านค้า', code:'SLIP_LIMIT' };
+    }
+    var rateKey = RATE_SLIP_UP_PREFIX + orderId;
+    var rl = checkRateLimit_(rateKey, SLIP_UPLOAD_RATE_MAX, SLIP_UPLOAD_RATE_WINDOW);
+    if (rl.blocked) {
+      return { ok:false, error:'อัปโหลดสลิปบ่อยเกินไป กรุณารอ ' + Math.ceil(rl.waitSeconds / 60) + ' นาทีแล้วลองใหม่', code:'RATE_LIMITED' };
+    }
+    recordFailedAttempt_(rateKey, SLIP_UPLOAD_RATE_MAX, SLIP_UPLOAD_RATE_WINDOW);
+
+    // Drive upload is slow — do it before taking the lock.
+    const slipFolderId = getFolderIdCached_(FOLDER_SLIP);
     var fileId;
     try {
-      fileId = uploadValidatedImage_(base64, slipFilename, contentType || 'image/jpeg',
+      fileId = uploadValidatedImage_(base64, orderId + '.jpg', contentType || 'image/jpeg',
         slipFolderId, false, { maxBytes: 5*1024*1024, allowGif: false });
     } catch(uploadErr) {
       return { ok:false, error:String(uploadErr) };
     }
-    const slipColIdx  = ORDER_COLS.indexOf('slip_drive_file_id') + 1;
-    const histColIdx  = ORDER_COLS.indexOf('status_history_json') + 1;
-    const updColIdx   = ORDER_COLS.indexOf('updated_at') + 1;
-    const now = nowISO_();
-    const histRaw = sh.getRange(rowNo, histColIdx).getValue();
-    var history = [];
-    try { history = JSON.parse(String(histRaw||'[]')); } catch(_) { history = []; }
-    history.push({ status:'paid', timestamp:now, note:'ลูกค้าอัปโหลดสลิปชำระเงิน' });
-    sh.getRange(rowNo, slipColIdx).setValue(fileId);
-    sh.getRange(rowNo, statusColIdx).setValue('paid');
-    sh.getRange(rowNo, updColIdx).setValue(now);
-    sh.getRange(rowNo, histColIdx).setValue(JSON.stringify(history));
+
+    const idColIdx     = ORDER_COLS.indexOf('order_id') + 1;
+    const statusColIdx = ORDER_COLS.indexOf('status') + 1;
+    const slipColIdx   = ORDER_COLS.indexOf('slip_drive_file_id') + 1;
+    const histColIdx   = ORDER_COLS.indexOf('status_history_json') + 1;
+    const updColIdx    = ORDER_COLS.indexOf('updated_at') + 1;
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) { deleteDriveFileSafe_(fileId); return { ok:false, error:'SERVER_BUSY' }; }
+    var oldSlipId = '';
+    try {
+      // Re-locate + re-check under the lock: the unpaid-expiry sweep or an admin
+      // may have changed the order while the file was uploading.
+      var rowNo = vt.rowNo;
+      if (String(sh.getRange(rowNo, idColIdx).getValue() || '') !== orderId) {
+        var n = sh.getLastRow();
+        var ids = n >= 2 ? sh.getRange(2, idColIdx, n - 1, 1).getValues() : [];
+        rowNo = -1;
+        for (var i = 0; i < ids.length; i++) { if (String(ids[i][0]) === orderId) { rowNo = i + 2; break; } }
+        if (rowNo < 0) { deleteDriveFileSafe_(fileId); return { ok:false, error:'ไม่พบคำสั่งซื้อ' }; }
+      }
+      var status = String(sh.getRange(rowNo, statusColIdx).getValue() || '').toLowerCase();
+      var history;
+      try { history = JSON.parse(String(sh.getRange(rowNo, histColIdx).getValue() || '[]')); } catch(_) { history = []; }
+      if (!Array.isArray(history)) history = [];
+      if (status !== 'unpaid' && status !== 'paid') {
+        deleteDriveFileSafe_(fileId);
+        if (_isAutoCancelledOrder_({ status: status, status_history: history })) {
+          return { ok:false, error:'คำสั่งซื้อหมดเวลาชำระเงินแล้ว กรุณาติดต่อร้านค้า', code:'ORDER_EXPIRED' };
+        }
+        return { ok:false, error:'ไม่สามารถอัปโหลดสลิปได้ เนื่องจากคำสั่งซื้อนี้ถูกดำเนินการแล้ว', code:'STATUS_LOCKED' };
+      }
+      if (_countSlipUploads_(history) >= SLIP_UPLOAD_MAX_TOTAL) {
+        deleteDriveFileSafe_(fileId);
+        return { ok:false, error:'อัปโหลดสลิปครบจำนวนที่กำหนดแล้ว กรุณาติดต่อร้านค้า', code:'SLIP_LIMIT' };
+      }
+      oldSlipId = String(sh.getRange(rowNo, slipColIdx).getValue() || '');
+      const now = nowISO_();
+      history.push({ status:'paid', timestamp:now, note:SLIP_UPLOAD_NOTE, kind:'slip_upload' });
+      sh.getRange(rowNo, slipColIdx).setValue(fileId);
+      sh.getRange(rowNo, statusColIdx).setValue('paid');
+      sh.getRange(rowNo, updColIdx).setValue(now);
+      sh.getRange(rowNo, histColIdx).setValue(JSON.stringify(history));
+    } finally {
+      try { lock.releaseLock(); } catch(_) {}
+    }
+    // Replaced slip → trash the old file so re-uploads don't accumulate.
+    if (oldSlipId && oldSlipId !== fileId) deleteDriveFileSafe_(oldSlipId);
     enqueueLog_('order.payment.slip.upload', { category:['order'], type:['change'],
       outcome:'success', route:'order-view', rpc:'uploadSlipRpc',
       meta:{ order_id_hash: hashForLog_(orderId, 'o_'), has_slip:true, order_status:'paid' } }, null);
@@ -8218,7 +8494,9 @@ function validateSessionRpc(token) {
 
 function logoutRpc(token) {
   try {
-    if (token) {
+    // Only a valid session may end itself — without this check anyone who knew
+    // a userId could call logoutRpc('<userId>.x') and kick that admin out.
+    if (token && getSession_(token)) {
       var dot = token.indexOf('.');
       if (dot > 0) {
         var userId = token.slice(0, dot);
@@ -8323,6 +8601,10 @@ function userUpdateRpc(token, id, patch) {
       var hash = hashPasswordV2_(String(p.password), salt);
       sh.getRange(rowNo,3).setValue(hash);
       sh.getRange(rowNo,4).setValue(salt);
+      // A password change revokes the user's existing session (e.g. a leaked token).
+      var _targetId = String(rows[rowNo-2][0]);
+      try { setUserSessionKey_(_targetId, ''); } catch(_) {}
+      CacheService.getScriptCache().remove(SESS_PREFIX + _targetId);
     }
     if (p.otp_required !== undefined) sh.getRange(rowNo,6).setValue(!!p.otp_required);
     sh.getRange(rowNo,8).setValue(now);

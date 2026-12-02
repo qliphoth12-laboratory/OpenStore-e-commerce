@@ -235,6 +235,9 @@
     .status-banner.shipped    { background: #e0f2fe; color: #0369a1; }
     .status-banner.delivered  { background: #dcfce7; color: #166534; }
     .status-banner.rejected   { background: #fee2e2; color: #991b1b; }
+    .status-banner.cancelled  { background: #f3f4f6; color: #374151; }
+    .status-banner { flex-wrap: wrap; }
+    .status-banner-sub { flex-basis: 100%; font-weight: 400; font-size: .85rem; }
     .history-dot.delivered    { background: #10b981; }
 
     /* Mascot overlay */
@@ -347,6 +350,7 @@
     <div class="status-banner" id="statusBanner">
       <i class="bi" id="statusBannerIcon"></i>
       <span id="statusBannerText"></span>
+      <span id="statusBannerSub" class="status-banner-sub" style="display:none"></span>
     </div>
 
     <div class="alert alert-danger d-none" id="rejectedNoteBox" style="border-radius:12px;font-size:.88rem">
@@ -1752,6 +1756,18 @@
     document.getElementById('statusBanner').className = 'status-banner ' + (_order.status || 'unpaid');
     document.getElementById('statusBannerIcon').className = 'bi ' + (STATUS_ICON[_order.status] || 'bi-circle') + ' me-1';
     document.getElementById('statusBannerText').textContent = STATUS_LABEL[_order.status] || (_order.status || '-');
+    // Payment deadline (unpaid) / auto-cancel notice — textContent only.
+    var _dueEl = document.getElementById('statusBannerSub');
+    if (_dueEl) {
+      var _subText = '';
+      if (_order.status === 'unpaid' && _order.payment_due_at) {
+        _subText = 'กรุณาชำระเงินภายใน ' + fmtDate(_order.payment_due_at) + ' มิฉะนั้นคำสั่งซื้อจะถูกยกเลิกอัตโนมัติ';
+      } else if (_order.status === 'cancelled' && _order.auto_cancelled) {
+        _subText = 'ยกเลิกอัตโนมัติเนื่องจากไม่ได้ชำระเงินภายในเวลาที่กำหนด';
+      }
+      _dueEl.textContent = _subText;
+      _dueEl.style.display = _subText ? '' : 'none';
+    }
 
     if (_order.status === 'rejected') {
       hist = (_order.status_history || []).slice().reverse();

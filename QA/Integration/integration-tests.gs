@@ -1159,7 +1159,7 @@ function qaIntegrationSpecs_() {
           'getOrderGiftsByTokenRpc',
           'orderGetRpc',
           'getPaymentConfigRpc',
-          'savePaymentConfigRpc',
+          'savePaymentConfig_',
           'publishSiteConfig',
           'getLegalConfigRpc',
           'userListRpc',
@@ -2204,10 +2204,24 @@ function qaIntegrationSpecs_() {
       type: 'write',
       risk: 'high',
       description: 'ลองบันทึกเลข PromptPay ที่สั้นหรือมีรูปแบบไม่ถูกต้อง',
-      expected: 'savePaymentConfigRpc ต้องคืน ok=false และไม่บันทึกค่าใหม่',
+      expected: 'savePaymentConfig_ ต้องคืน ok=false และไม่บันทึกค่าใหม่',
       requiresRealWrite: true,
       requiresAdminToken: true,
       run: function(ctx) { qaRequireRealWrite_(ctx); return qaRunPaymentValidationFlow_(ctx); }
+    },
+    {
+      id: 'payment.save-config-no-otp-bypass',
+      title: 'การชำระเงิน: บันทึก PromptPay ต้องผ่าน OTP เท่านั้น',
+      area: 'payment',
+      type: 'guard',
+      risk: 'high',
+      description: 'ตรวจว่าไม่มี RPC สาธารณะ savePaymentConfigRpc ที่ใช้ owner token อย่างเดียวบันทึก PromptPay ได้โดยไม่ต้องยืนยัน OTP',
+      expected: 'savePaymentConfigRpc ต้องไม่มีอยู่ (มีแค่ savePaymentConfig_ ที่เป็น private)',
+      run: function() {
+        qaAssert_(typeof globalThis.savePaymentConfigRpc === 'undefined', 'savePaymentConfigRpc ต้องถูกลบออก — เรียกจาก google.script.run แล้วข้าม OTP ได้');
+        qaAssert_(typeof globalThis.savePaymentConfig_ === 'function', 'ต้องมี savePaymentConfig_ ให้ verifyPaymentOtpAndSaveRpc เรียก');
+        return { ok: true };
+      }
     },
     {
       id: 'payment.save-config-preserves-site-config',
@@ -2836,6 +2850,42 @@ function qaIntegrationSpecs_() {
       run: function(ctx) { qaRequireRealWrite_(ctx); return qaRunTokenExpiryFlow_(ctx); }
     },
     {
+      id: 'orders.unpaid-auto-cancel',
+      title: 'ออร์เดอร์: ค้างจ่ายเกินเวลาต้องถูกยกเลิกอัตโนมัติและคืนสต็อก',
+      area: 'orders',
+      type: 'write',
+      risk: 'critical',
+      description: 'สร้าง 2 ออร์เดอร์ (ค้างจ่าย / อัปสลิปแล้ว) ย้อน created_at ไปเกินเวลาชำระ แล้วรัน sweepExpiredUnpaidOrders_',
+      expected: 'ออร์เดอร์ค้างจ่ายเป็น cancelled (auto) + สต็อกคืนครบ + อัปสลิปได้ ORDER_EXPIRED; ออร์เดอร์ที่อัปสลิปแล้วต้องไม่ถูกยกเลิก',
+      requiresRealWrite: true,
+      requiresAdminToken: true,
+      run: function(ctx) { qaRequireRealWrite_(ctx); return qaRunUnpaidAutoCancelFlow_(ctx); }
+    },
+    {
+      id: 'payment.slip-upload-limits',
+      title: 'การชำระเงิน: อัปสลิปถูกจำกัดจำนวนและลบสลิปเดิม',
+      area: 'payment',
+      type: 'write',
+      risk: 'high',
+      description: 'อัปสลิปออร์เดอร์เดียวกันติดกันหลายครั้ง',
+      expected: 'ครั้งที่ 2 ต้อง trash สลิปเดิม และครั้งที่เกิน 3 ภายใน 10 นาทีต้องได้ RATE_LIMITED',
+      requiresRealWrite: true,
+      requiresAdminToken: true,
+      run: function(ctx) { qaRequireRealWrite_(ctx); return qaRunSlipUploadLimitsFlow_(ctx); }
+    },
+    {
+      id: 'orders.token-lookup-index',
+      title: 'ออร์เดอร์: ค้นหา token ผ่าน token_lookup และ fallback ออร์เดอร์เก่า',
+      area: 'orders',
+      type: 'write',
+      risk: 'high',
+      description: 'ตรวจว่า submit เขียน token_lookup = SHA-256(token) และออร์เดอร์ที่ไม่มี token_lookup ยังค้นเจอพร้อม backfill',
+      expected: 'getOrderByTokenRpc ต้องเจอออร์เดอร์ทั้งสองกรณี และเติม token_lookup ให้แถวเก่า',
+      requiresRealWrite: true,
+      requiresAdminToken: true,
+      run: function(ctx) { qaRequireRealWrite_(ctx); return qaRunTokenLookupIndexFlow_(ctx); }
+    },
+    {
       id: 'orders.shipping-address-valid-update',
       title: 'ออร์เดอร์: แก้ไขที่อยู่จัดส่งสำเร็จ',
       area: 'orders',
@@ -2923,6 +2973,7 @@ function qaIntegrationSpecs_() {
     qaWriteSpec_('orders.rules-multi-promo-multi-gift-contract', 'Orders rules: multi-promotion + multi-gift checkout contract', 'orders', 'critical', 'Submit one cart with a direct promotion, a conditional promotion, an ANY repeated-product gift, a repeated subtotal gift, and matching client_pricing.', 'Pricing snapshots, direct-only gift subtotal base, gift quantities, response data, persisted lines, totals, and stocks must all agree.', 'qaRunOrderRulesMultiPromoMultiGiftContractFlow_'),
     qaWriteSpec_('orders.rules-mega-overlap-single-order-workflow', 'Orders rules: mega item/order-total promotion + gift overlap', 'orders', 'critical', 'Preview and submit one six-line order where eight item/order-total promotions compete and five gift rules qualify across subtotal, product ALL/ANY, and variant ALL/ANY conditions.', 'Exactly one order should persist with deterministic line-price and order-total winners, direct-only qualification subtotal, five correct gift grants, matching admin/token snapshots, exact net totals, and exact product/variant/gift stock deductions.', 'qaRunOrderRulesMegaOverlapSingleOrderWorkflow_'),
     qaWriteSpec_('orders.rules-mega-promotion-update-recovery', 'Orders rules: mega promotion update stale-price recovery', 'orders', 'critical', 'Preview a cart with direct, conditional order-total, and gift rules; increase the order-total discount before submit; reject the stale snapshot, then refresh and complete the order before editing/deleting the live promotion.', 'The stale submit returns PRICE_CHANGED with order_discount/total diffs and no stock change; the refreshed submit persists immutable promotion/gift snapshots, survives source deletion, and keeps exact stock behavior across cancel/un-cancel.', 'qaRunOrderRulesMegaPromotionUpdateRecoveryFlow_'),
+    qaWriteSpec_('orders.rules-sku-gauntlet', 'Orders rules: SKU gauntlet — set/add + SKU special price + 11 promos + 6 gift rules', 'orders', 'critical', 'One 11-line cart over two multi-group SKU products (set/add pricing, SKU special prices above and below the formula, duplicate lines with reversed option order) plus plain products, with direct/conditional/order-total promotions competing on ties, exact thresholds and 0-clamps, and six gift rules (ALL/ANY per-threshold, whole-product counted across SKUs, min_subtotal, out-of-stock, not-met). Then a sold-out probe and a cancel.', 'Every line price/winner, the direct-only 1250 basis, subtotal 1156, order-total tie to the newer promo (116), total 1077, gift quantities 1/10/3 with G4 skipped, preview == admin == token snapshots, exact SKU/product/gift stock after submit, STOCK_INSUFFICIENT for the sold-out SKU, and full stock restore on cancel.', 'qaRunOrderRulesSkuGauntletFlow_'),
     qaWriteSpec_('orders.rules-order-total-split-allocation', 'Orders rules: order-total discount split allocation', 'orders', 'critical', 'Submit a two-product checkout split across two shipping methods with one odd fixed order-total discount.', 'The discount is allocated proportionally across exactly two persisted orders, integer remainder is preserved, allocated discounts sum to the cart discount, per-order totals include their own shipping fee, and token reads match.', 'qaRunOrderRulesOrderTotalSplitAllocationFlow_'),
     qaWriteSpec_('orders.rules-idempotent-multi-repeat-gifts', 'Orders rules: idempotency with multiple repeated gifts', 'orders', 'critical', 'Submit the same client_order_id twice where two per-threshold rules award different multiplied quantities.', 'Only the first submit may create an order or deduct product/gift stocks; the retry must return DUPLICATE_ORDER.', 'qaRunOrderRulesIdempotentMultiRepeatGiftsFlow_'),
     qaWriteSpec_('orders.rules-cancel-same-gift-multi-rule-lifecycle', 'Orders rules: cancel lifecycle with same gift from multiple rules', 'orders', 'critical', 'Two repeated rules award separate lines of the same gift; cancel twice, then move the order back to paid.', 'Cancel restores the aggregated product/gift quantities exactly once and un-cancel atomically re-deducts them.', 'qaRunOrderRulesCancelSameGiftMultiRuleLifecycleFlow_'),
@@ -6573,6 +6624,129 @@ function qaRunGiftRequiredProductsWithConditionalPromotionFlow_(ctx) {
   var cleanup = qaCleanupCommerceFixture_(fx);
   qaStep_(steps, 'cleanup', cleanup.ok ? 'ok' : 'failed', cleanup);
   if (caught) { caught.details = Object.assign({}, caught.details || {}, { steps: steps, cleanup: cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaSetOrderCell_(orderId, colName, value) {
+  var rowNo = qaFindOrderRowNo_(orderId);
+  qaAssert_(rowNo > 0, 'Order row not found', { order_id:orderId, col:colName });
+  _sheetOrders().getRange(rowNo, ORDER_COLS.indexOf(colName) + 1).setValue(value);
+}
+
+function qaGetOrderCell_(orderId, colName) {
+  var rowNo = qaFindOrderRowNo_(orderId);
+  qaAssert_(rowNo > 0, 'Order row not found', { order_id:orderId, col:colName });
+  return _sheetOrders().getRange(rowNo, ORDER_COLS.indexOf(colName) + 1).getValue();
+}
+
+function qaRunUnpaidAutoCancelFlow_(ctx) {
+  var fx = qaCreateOrderFixture_(ctx, 'UnpaidExpiry', 5);
+  var steps = [], caught = null, output = null;
+  var originalCfg = _readSiteConfig();
+  var originalSince = SP.getProperty('UNPAID_HOLD_SINCE');
+  try {
+    var cfg = JSON.parse(JSON.stringify(originalCfg || {}));
+    cfg.unpaid_hold_hours = 1;
+    _writeSiteConfig(JSON.stringify(cfg));
+    SP.setProperty('UNPAID_HOLD_SINCE', '2000-01-01T00:00:00.000Z');
+
+    var unpaid = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-expiry-unpaid', fx.stamp, 'Unpaid', fx.product.id, fx.shipping, { qty:2 }), fx.order_ids);
+    qaAssertOk_(unpaid);
+    var paid = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-expiry-paid', fx.stamp, 'Paid', fx.product.id, fx.shipping, { qty:1 }), fx.order_ids);
+    qaAssertOk_(paid);
+    var unpaidId = qaOrderIdsFromSubmit_(unpaid)[0], paidId = qaOrderIdsFromSubmit_(paid)[0];
+    qaAssertOk_(qaCall_('uploadSlipRpc', [paid.token, qaTinyPngBase64_(), 'qa-slip.png', 'image/png']));
+    qaAssert_(qaGetProductStock_(fx.product.id) === 2, 'สต็อกต้องถูกหักเหลือ 2 หลังสั่ง 3 ชิ้น', { stock:qaGetProductStock_(fx.product.id) });
+
+    var dueRead = qaCall_('getOrderByTokenRpc', [unpaid.token]);
+    qaAssertOk_(dueRead);
+    qaAssert_(!!dueRead.record.payment_due_at, 'ออร์เดอร์ค้างจ่ายต้องมี payment_due_at', dueRead.record);
+
+    var past = new Date(Date.now() - 3 * 3600000).toISOString();
+    qaSetOrderCell_(unpaidId, 'created_at', past);
+    qaSetOrderCell_(paidId, 'created_at', past);
+    qaStep_(steps, 'ย้อน created_at ไป 3 ชั่วโมง (hold = 1 ชั่วโมง)', 'ok', { past:past });
+
+    // Other expired QA orders may sit ahead of ours - sweep until ours is processed.
+    var sweeps = [];
+    for (var i = 0; i < 10 && String(qaGetOrderCell_(unpaidId, 'status')) === 'unpaid'; i++) {
+      sweeps.push(sweepExpiredUnpaidOrders_());
+    }
+    qaStep_(steps, 'รัน sweepExpiredUnpaidOrders_', 'ok', { runs:sweeps });
+
+    qaAssert_(String(qaGetOrderCell_(unpaidId, 'status')) === 'cancelled', 'ออร์เดอร์ค้างจ่ายต้องถูกยกเลิก', { status:qaGetOrderCell_(unpaidId, 'status') });
+    qaAssert_(String(qaGetOrderCell_(paidId, 'status')) === 'paid', 'ออร์เดอร์ที่อัปสลิปแล้วต้องไม่ถูกยกเลิก', { status:qaGetOrderCell_(paidId, 'status') });
+    qaAssert_(qaGetProductStock_(fx.product.id) === 4, 'สต็อกของออร์เดอร์ที่ยกเลิก (2 ชิ้น) ต้องคืนกลับ', { stock:qaGetProductStock_(fx.product.id) });
+
+    var read = qaCall_('getOrderByTokenRpc', [unpaid.token]);
+    qaAssertOk_(read);
+    qaAssert_(read.record.auto_cancelled === true, 'ต้องระบุว่ายกเลิกอัตโนมัติ', read.record);
+    var late = qaCall_('uploadSlipRpc', [unpaid.token, qaTinyPngBase64_(), 'qa-slip.png', 'image/png']);
+    qaAssert_(late && late.ok === false && late.code === 'ORDER_EXPIRED', 'อัปสลิปหลังหมดเวลาต้องได้ ORDER_EXPIRED', late);
+    qaStep_(steps, 'ตรวจสถานะ สต็อก และการอัปสลิปหลังหมดเวลา', 'ok', { late:late });
+    output = { steps:steps, cancelled:unpaidId, kept:paidId };
+  } catch (err) { caught = err; qaStep_(steps, 'เกิดข้อผิดพลาด', 'failed', { error:String(err && err.message || err) }); }
+  var restore = _writeSiteConfig(JSON.stringify(originalCfg || {}));
+  if (originalSince) SP.setProperty('UNPAID_HOLD_SINCE', originalSince); else SP.deleteProperty('UNPAID_HOLD_SINCE');
+  var cleanup = qaCleanupOrdersProductsShipping_(fx.token, fx.order_ids, [fx.product.id], fx.shipping);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { steps:steps, restore:restore, cleanup:cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaRunSlipUploadLimitsFlow_(ctx) {
+  var fx = qaCreateOrderFixture_(ctx, 'SlipLimits', 5);
+  var steps = [], caught = null, output = null, orderId = '';
+  try {
+    var res = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-slip-limit', fx.stamp, 'Buyer', fx.product.id, fx.shipping), fx.order_ids);
+    qaAssertOk_(res);
+    orderId = qaOrderIdsFromSubmit_(res)[0];
+    var up1 = qaCall_('uploadSlipRpc', [res.token, qaTinyPngBase64_(), 'qa-slip.png', 'image/png']);
+    qaAssertOk_(up1);
+    var up2 = qaCall_('uploadSlipRpc', [res.token, qaTinyPngBase64_(), 'qa-slip.png', 'image/png']);
+    qaAssertOk_(up2);
+    qaAssert_(DriveApp.getFileById(up1.file_id).isTrashed() === true, 'สลิปเดิมต้องถูก trash เมื่ออัปใหม่', { old:up1.file_id });
+    var up3 = qaCall_('uploadSlipRpc', [res.token, qaTinyPngBase64_(), 'qa-slip.png', 'image/png']);
+    qaAssertOk_(up3);
+    var up4 = qaCall_('uploadSlipRpc', [res.token, qaTinyPngBase64_(), 'qa-slip.png', 'image/png']);
+    qaAssert_(up4 && up4.ok === false && up4.code === 'RATE_LIMITED', 'อัปครั้งที่ 4 ใน 10 นาทีต้องถูกจำกัด', up4);
+    qaStep_(steps, 'อัปสลิป 4 ครั้ง', 'ok', { up4:up4 });
+    try { DriveApp.getFileById(up3.file_id).setTrashed(true); } catch(_) {}
+    output = { steps:steps, order_id:orderId };
+  } catch (err) { caught = err; qaStep_(steps, 'เกิดข้อผิดพลาด', 'failed', { error:String(err && err.message || err) }); }
+  if (orderId) { try { CacheService.getScriptCache().remove('RATE_SLIP_UP_' + orderId); } catch(_) {} }
+  var cleanup = qaCleanupOrdersProductsShipping_(fx.token, fx.order_ids, [fx.product.id], fx.shipping);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { steps:steps, cleanup:cleanup }); throw caught; }
+  output.cleanup = cleanup;
+  return output;
+}
+
+function qaRunTokenLookupIndexFlow_(ctx) {
+  var fx = qaCreateOrderFixture_(ctx, 'TokenLookup', 5);
+  var steps = [], caught = null, output = null;
+  try {
+    var res = qaSubmitAndTrack_(qaBuildOrderPayloadForProduct_('qa-token-lookup', fx.stamp, 'Buyer', fx.product.id, fx.shipping), fx.order_ids);
+    qaAssertOk_(res);
+    var orderId = qaOrderIdsFromSubmit_(res)[0];
+    var expected = orderTokenLookupHash_(res.token);
+    qaAssert_(String(qaGetOrderCell_(orderId, 'token_lookup')) === expected, 'submit ต้องเขียน token_lookup = SHA-256(token)', { orderId:orderId });
+    var r1 = qaCall_('getOrderByTokenRpc', [res.token]);
+    qaAssertOk_(r1);
+    qaAssert_(r1.record.order_id === orderId, 'ต้องค้นเจอผ่าน token_lookup', r1.record);
+
+    qaSetOrderCell_(orderId, 'token_lookup', '');
+    var r2 = qaCall_('getOrderByTokenRpc', [res.token]);
+    qaAssertOk_(r2);
+    qaAssert_(r2.record.order_id === orderId, 'ออร์เดอร์ที่ไม่มี token_lookup ต้องยังค้นเจอ (fallback)', r2.record);
+    qaAssert_(String(qaGetOrderCell_(orderId, 'token_lookup')) === expected, 'fallback ต้อง backfill token_lookup', { orderId:orderId });
+    var miss = qaCall_('getOrderByTokenRpc', [Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '')]);
+    qaAssert_(miss && miss.ok === false, 'token สุ่มต้องไม่เจอ', miss);
+    qaStep_(steps, 'ตรวจ index, fallback และ backfill', 'ok', {});
+    output = { steps:steps, order_id:orderId };
+  } catch (err) { caught = err; qaStep_(steps, 'เกิดข้อผิดพลาด', 'failed', { error:String(err && err.message || err) }); }
+  var cleanup = qaCleanupOrdersProductsShipping_(fx.token, fx.order_ids, [fx.product.id], fx.shipping);
+  if (caught) { caught.details = Object.assign({}, caught.details || {}, { steps:steps, cleanup:cleanup }); throw caught; }
   output.cleanup = cleanup;
   return output;
 }
@@ -12079,7 +12253,7 @@ function qaRunLogoutInvalidatesSessionFlow_(ctx) {
 
 function qaRunPaymentValidationFlow_(ctx) {
   var token = ctx.options.adminToken, steps = [];
-  var res = qaCall_('savePaymentConfigRpc', [token, { promptpay_number:'123', promptpay_name:'QA PromptPay' }]);
+  var res = qaCall_('savePaymentConfig_', [token, { promptpay_number:'123', promptpay_name:'QA PromptPay' }]);
   qaAssert_(res && res.ok === false, 'PromptPay ที่สั้นเกินไปต้องถูกปฏิเสธ', res);
   qaStep_(steps, 'ตรวจ validation PromptPay', 'ok', { response:res });
   return { steps:steps, response:res };
@@ -12094,10 +12268,10 @@ function qaRunPaymentPreservesConfigFlow_(ctx) {
     cfg.legal = Object.assign({}, cfg.legal || {}, { controllerName:'QA Legal Preserve' });
     _writeSiteConfig(JSON.stringify(cfg));
     qaStep_(steps, 'ตั้งค่า legal ชั่วคราว', 'ok', { legal:cfg.legal });
-    var save = qaCall_('savePaymentConfigRpc', [token, { promptpay_number:'0812345678', promptpay_name:'QA Payment Preserve' }]);
+    var save = qaCall_('savePaymentConfig_', [token, { promptpay_number:'0812345678', promptpay_name:'QA Payment Preserve' }]);
     qaAssertOk_(save);
     var after = _readSiteConfig();
-    qaAssert_(after.legal && after.legal.controllerName === 'QA Legal Preserve', 'legal config ต้องยังอยู่หลัง savePaymentConfigRpc', after);
+    qaAssert_(after.legal && after.legal.controllerName === 'QA Legal Preserve', 'legal config ต้องยังอยู่หลัง savePaymentConfig_', after);
     qaStep_(steps, 'บันทึก payment และตรวจ legal ยังอยู่', 'ok', { save:save, legal:after.legal, payment:after.payment });
     output = { steps:steps, legal:after.legal, payment:after.payment };
   } catch (err) { caught = err; qaStep_(steps, 'เกิดข้อผิดพลาด', 'failed', { error:String(err && err.message || err) }); }
@@ -15407,4 +15581,468 @@ function qaRunGiftRequiredItemsWholeVariantAllowedFlow_(ctx) {
     qaStep_(steps, 'ยืนยันเงื่อนไขสินค้าทั้งตัวและตัวเลือก', 'ok', { gift_qty:2 });
     return { rule_id:rule.rule_id, gift_qty:2 };
   });
+}
+
+/* ===================== SKU gauntlet: set/add + SKU special price + promos + gifts =====================
+ * One 11-line checkout that mixes every pricing layer at once. Every expected number below is
+ * derived by hand from the documented rules (not read back from the system):
+ *
+ * Postcard (root 30): Design "set" A=30 / B=40 / Both=70, Finish "add" Matte +0 / Glossy +10.
+ *   SKU special prices: B/Matte 45 (ABOVE the 40 formula), Both/Glossy 70 (BELOW the 80 formula).
+ * Badge (root 20, add-only): Frame None +0 / Gold +330, Blood No +0 / Yes +20.
+ * Keychain1 150, Keychain2 120, PostcardA 200 (plain products).
+ *
+ * Cart (raw 1540): A/Matte x3=90, B/Matte x2=90, Both/Glossy x2=140, Both/Matte x1=70, A/Glossy x1=40,
+ *   Badge None/Yes x2=80, Badge Gold/Yes x1=370, Badge None/Yes x1 (same SKU, keys in reverse order)=40,
+ *   Keychain1 x2=300, Keychain2 x1=120, PostcardA x1=200.
+ * Direct pass: D1 (items, fixed 70) Both/Matte 70->0, Badge None/Yes 40->0 (clamped, not -30);
+ *   D2 Keychain2 120->20. Direct-only subtotal = 1250 (the basis for every condition below).
+ * Conditionals (qualify on 1250 / cart qty):
+ *   CW  15% Postcard whole, ANY[Keychain1>=2]            -> A/Matte 25.5->26 (round half up), A/Glossy 34
+ *   C2  -25 Both/Glossy, ALL[PostcardA>=1, Badge whole>=3 (2+1+1=4 across SKUs)] -> 70->45
+ *   C3  -7 B/Matte, ALL[Postcard whole>=9 (exactly 9)]    -> 45->38 ties CW 38.25->38; variant rank wins
+ *   C4  -3 store-wide, min_subtotal 1250 (exact boundary) -> Gold/Yes 367, Keychain1 147, PostcardA 197
+ *   C5  -500 store-wide, min_subtotal 1251                -> NOT qualified (raw 1540 would wrongly pass)
+ *   C6  -300 Badge Gold/Yes, ALL[Gold/Yes>=2]             -> NOT qualified (have 1)
+ * Final item subtotal = 78+76+90+0+34+0+367+0+294+20+197 = 1156.
+ * Order-total: OT1 10% (min 1250) = round(115.6) = 116; OT2 fixed 116 (min 1000) ties -> newest (OT2) wins;
+ *   OT3 -400 ALL[Postcard whole>=10] not qualified. Net 1040 + shipping 37 = 1077.
+ * Gifts (basis 1250):
+ *   G1 ALL per_threshold [PostcardA>=1, Keychain2>=1, Keychain1>=2, Badge None/Yes>=2 (2+1), Gold/Yes>=1] -> 1
+ *   G2 ANY per_threshold x2 [Postcard whole>=3 -> 3, Both/Glossy>=1 -> 2, Gold/Yes>=2 -> 0] -> 5x2 = 10 (stock 10 -> 0)
+ *   G3 min_subtotal 410 per_threshold -> floor(1250/410)=3 (final 1156 or net 1040 would give 2)
+ *   G3b min_subtotal 1251 once -> not eligible;  G5 ALL[Keychain1>=5] -> not eligible
+ *   G4 once x3 with gift stock 2 -> skipped atomically, stock unchanged
+ * Then: Both/Glossy is sold out (2->0) so a 1-unit probe fails STOCK_INSUFFICIENT, and cancelling
+ * the order restores every SKU / product / gift stock exactly. */
+function qaRunOrderRulesSkuGauntletFlow_(ctx) {
+  var fx = qaCreateCommerceFixture_(ctx, 'SkuGauntlet', { flat_rate:37 });
+  var steps = [], caught = null, output = null;
+
+  function giftStocks(list) {
+    var out = {};
+    list.forEach(function(g){ out[g.label] = qaGetGiftStock_(g.gift_id); });
+    return out;
+  }
+  function linesFor(lines, productId, variantKey) {
+    return (lines || []).filter(function(l) {
+      return l.line_type !== 'gift' && String(l.product_id) === String(productId)
+        && String(l.variant_key || '') === String(variantKey || '');
+    });
+  }
+  function hasLine(list, productId, variantKey) {
+    return linesFor(list, productId, variantKey).length > 0;
+  }
+  function eligibleRule(preview, ruleId) {
+    return (preview.eligible || []).filter(function(e){ return String(e.rule_id) === String(ruleId); })[0] || null;
+  }
+  function nearPromo(preview, promoId) {
+    return (preview.near || []).filter(function(e){ return String(e.promotion_id) === String(promoId); })[0] || null;
+  }
+
+  try {
+    // ---------- products ----------
+    var postcardSkus = {
+      'Design=A|Finish=Matte':     { stock:10 },
+      'Design=A|Finish=Glossy':    { stock:5 },
+      'Design=B|Finish=Matte':     { stock:3, price:45 },
+      'Design=B|Finish=Glossy':    { stock:-1 },
+      'Design=Both|Finish=Matte':  { stock:4 },
+      'Design=Both|Finish=Glossy': { stock:2, price:70 }
+    };
+    var postcardExtra = {
+      price:30, weight_grams:20,
+      variants:[
+        { name:'Design', type:'text', price_mode:'set', options:[
+          { label:'A', price:30 }, { label:'B', price:40 }, { label:'Both', price:70 }
+        ] },
+        { name:'Finish', type:'text', price_mode:'add', options:[
+          { label:'Matte', price:0 }, { label:'Glossy', price:10 }
+        ] }
+      ],
+      variant_skus:postcardSkus
+    };
+
+    // A SKU special price of 0 is not "free" - it must be rejected, never silently stored.
+    var zeroSkus = JSON.parse(JSON.stringify(postcardSkus));
+    zeroSkus['Design=A|Finish=Glossy'].price = 0;
+    var zeroRes = qaCall_('productCreateRpc', [fx.token, {
+      title:'QA SkuGauntlet ZeroPrice ' + fx.stamp, desc:'qa', price:30, weight_grams:20, badge:'QA-VARIANT',
+      allowed_shipping_ids:[fx.shipping.method.id], stock:0, sale_mode:'always', extra_images:[],
+      variants:postcardExtra.variants, variant_skus:zeroSkus
+    }]);
+    if (zeroRes && zeroRes.ok && zeroRes.id) fx.product_ids.push(zeroRes.id);
+    qaAssert_(zeroRes && zeroRes.ok === false && /ราคาพิเศษ/.test(String(zeroRes.error || '')),
+      'SKU special price 0 must be rejected with a Thai error', zeroRes);
+    qaStep_(steps, 'ปฏิเสธราคาพิเศษ SKU = 0', 'ok', { error:zeroRes.error });
+
+    var postcard = qaCreateVariantSkuProduct_(fx, 'GauntletPostcard', postcardExtra);
+    var badge = qaCreateVariantSkuProduct_(fx, 'GauntletBadge', {
+      price:20, weight_grams:30,
+      variants:[
+        { name:'Frame', type:'text', price_mode:'add', options:[ { label:'None', price:0 }, { label:'Gold', price:330 } ] },
+        { name:'Blood', type:'text', price_mode:'add', options:[ { label:'No', price:0 }, { label:'Yes', price:20 } ] }
+      ],
+      variant_skus:{
+        'Blood=No|Frame=None':  { stock:-1 },
+        'Blood=Yes|Frame=None': { stock:5 },
+        'Blood=No|Frame=Gold':  { stock:-1 },
+        'Blood=Yes|Frame=Gold': { stock:3 }
+      }
+    });
+    var key1 = qaCreateOrderQaProduct_(fx.token, fx.shipping, fx.stamp, 'GauntletKeychain1', 20, { price:150 });
+    fx.product_ids.push(key1.id);
+    var key2 = qaCreateOrderQaProduct_(fx.token, fx.shipping, fx.stamp, 'GauntletKeychain2', 20, { price:120 });
+    fx.product_ids.push(key2.id);
+    var cardA = qaCreateOrderQaProduct_(fx.token, fx.shipping, fx.stamp, 'GauntletPostcardA', 20, { price:200 });
+    fx.product_ids.push(cardA.id);
+
+    var K = {
+      AM:'Design=A|Finish=Matte', AG:'Design=A|Finish=Glossy', BM:'Design=B|Finish=Matte',
+      BG:'Design=B|Finish=Glossy', XM:'Design=Both|Finish=Matte', XG:'Design=Both|Finish=Glossy',
+      NY:'Blood=Yes|Frame=None', GY:'Blood=Yes|Frame=Gold', NN:'Blood=No|Frame=None'
+    };
+    qaStep_(steps, 'สร้างสินค้า SKU 2 ตัว + สินค้าธรรมดา 3 ตัว', 'ok', {
+      postcard:postcard.id, badge:badge.id, keychain1:key1.id, keychain2:key2.id, postcard_a:cardA.id
+    });
+
+    // ---------- promotions ----------
+    var D1 = qaCreatePromotion_(fx.token, '', fx.stamp, 'GauntletD1', {
+      discount_type:'fixed', discount_value:70, target_type:'items',
+      target:[{ product_id:postcard.id, variant_key:K.XM }, { product_id:badge.id, variant_key:K.NY }]
+    });
+    fx.promotion_ids.push(D1.promotion_id);
+    var D2 = qaCreatePromotion_(fx.token, key2.id, fx.stamp, 'GauntletD2', {
+      discount_type:'fixed', discount_value:100, target_type:'items', target:[{ product_id:key2.id, variant_key:'' }]
+    });
+    fx.promotion_ids.push(D2.promotion_id);
+
+    // A direct promo on the whole Postcard overlaps D1's Both/Matte key -> must be refused.
+    var overlap = qaCall_('createPromotionRpc', [fx.token, {
+      name:'QA Promo GauntletOverlap ' + fx.stamp, discount_type:'percent', discount_value:15,
+      target_type:'items', target:[{ product_id:postcard.id, variant_key:'' }],
+      starts_at:qaPastIso_(60000), no_end_date:true, enabled:true
+    }]);
+    if (overlap && overlap.ok && overlap.promotion_id) fx.promotion_ids.push(overlap.promotion_id);
+    qaAssert_(overlap && overlap.ok === false && overlap.error === 'PROMO_OVERLAP'
+      && overlap.conflict && String(overlap.conflict.promotion_id) === String(D1.promotion_id),
+      'Direct whole-product promo overlapping a direct variant promo must be rejected naming D1', overlap);
+    qaStep_(steps, 'direct ทับ direct ถูกปฏิเสธ (PROMO_OVERLAP)', 'ok', { conflict:overlap.conflict });
+
+    function cond(label, opts) {
+      opts.application_mode = 'conditional';
+      var p = qaCreatePromotion_(fx.token, '', fx.stamp, label, opts);
+      fx.promotion_ids.push(p.promotion_id);
+      return p;
+    }
+    var CW = cond('GauntletCW', { discount_type:'percent', discount_value:15, target_type:'items',
+      target:[{ product_id:postcard.id, variant_key:'' }], condition_type:'required_items',
+      condition_json:{ match_mode:'any', required_items:[{ product_id:key1.id, variant_key:'', min_qty:2 }] } });
+    var C2 = cond('GauntletC2', { discount_type:'fixed', discount_value:25, target_type:'items',
+      target:[{ product_id:postcard.id, variant_key:K.XG }], condition_type:'required_items',
+      condition_json:{ match_mode:'all', required_items:[
+        { product_id:cardA.id, variant_key:'', min_qty:1 }, { product_id:badge.id, variant_key:'', min_qty:3 }
+      ] } });
+    var C3 = cond('GauntletC3', { discount_type:'fixed', discount_value:7, target_type:'items',
+      target:[{ product_id:postcard.id, variant_key:K.BM }], condition_type:'required_items',
+      condition_json:{ match_mode:'all', required_items:[{ product_id:postcard.id, variant_key:'', min_qty:9 }] } });
+    var C4 = cond('GauntletC4', { discount_type:'fixed', discount_value:3, target_type:'all', target:[],
+      condition_type:'min_subtotal', condition_json:{ min_subtotal:1250 } });
+    var C5 = cond('GauntletC5', { discount_type:'fixed', discount_value:500, target_type:'all', target:[],
+      condition_type:'min_subtotal', condition_json:{ min_subtotal:1251 } });
+    var C6 = cond('GauntletC6', { discount_type:'fixed', discount_value:300, target_type:'items',
+      target:[{ product_id:badge.id, variant_key:K.GY }], condition_type:'required_items',
+      condition_json:{ match_mode:'all', required_items:[{ product_id:badge.id, variant_key:K.GY, min_qty:2 }] } });
+    var OT1 = cond('GauntletOT1', { discount_type:'percent', discount_value:10, target_type:'all', target:[],
+      discount_scope:'order_total', condition_type:'min_subtotal', condition_json:{ min_subtotal:1250 } });
+    Utilities.sleep(20); // OT2 must be strictly newer than OT1 for the tie-break
+    var OT2 = cond('GauntletOT2', { discount_type:'fixed', discount_value:116, target_type:'all', target:[],
+      discount_scope:'order_total', condition_type:'min_subtotal', condition_json:{ min_subtotal:1000 } });
+    var OT3 = cond('GauntletOT3', { discount_type:'fixed', discount_value:400, target_type:'all', target:[],
+      discount_scope:'order_total', condition_type:'required_items',
+      condition_json:{ match_mode:'all', required_items:[{ product_id:postcard.id, variant_key:'', min_qty:10 }] } });
+    qaStep_(steps, 'สร้างโปรโมชั่น 11 ตัว (direct 2 + conditional 6 + order-total 3)', 'ok', { promotion_ids:fx.promotion_ids.slice() });
+
+    // ---------- snapshot (direct only, SKU price aware) ----------
+    var pcRec = qaGetProductRecord_(postcard.id, fx.token);
+    var vp = pcRec.variant_promotions || {};
+    function vpe(k){ return vp[k] || {}; }
+    qaAssert_(Number(vpe(K.XM).unit_base_price) === 70 && Number(vpe(K.XM).unit_final_price) === 0
+      && vpe(K.XM).promotion && String(vpe(K.XM).promotion.promotion_id) === String(D1.promotion_id)
+      && Number(vpe(K.XG).unit_base_price) === 70 && Number(vpe(K.XG).unit_final_price) === 70 && !vpe(K.XG).promotion
+      && Number(vpe(K.BM).unit_base_price) === 45 && Number(vpe(K.BG).unit_base_price) === 50
+      && Number(vpe(K.AG).unit_base_price) === 40 && Number(vpe(K.AM).unit_base_price) === 30,
+      'Postcard snapshot must use set+add, the SKU overrides (45 up / 70 down), and only the direct promo', vp);
+    var bdRec = qaGetProductRecord_(badge.id, fx.token);
+    var bvp = bdRec.variant_promotions || {};
+    qaAssert_(Number((bvp[K.NY] || {}).unit_base_price) === 40 && Number((bvp[K.NY] || {}).unit_final_price) === 0
+      && Number((bvp[K.NY] || {}).unit_discount_amount) === 40
+      && Number((bvp[K.GY] || {}).unit_base_price) === 370 && Number((bvp[K.NN] || {}).unit_base_price) === 20,
+      'Badge snapshot: add-only sums, and a 70 discount on 40 clamps to 0 (discount 40, never negative)', bvp);
+    qaStep_(steps, 'ตรวจ snapshot ราคา SKU + direct promo', 'ok', { postcard:vp, badge:bvp });
+
+    // ---------- gifts ----------
+    function gift(label, stock) {
+      var g = qaCreateGiftItem_(fx.token, fx.stamp, label, { stock:stock });
+      fx.gift_ids.push(g.gift_id);
+      g.label = label;
+      return g;
+    }
+    function rule(label, giftId, opts) {
+      var r = qaCreateGiftRule_(fx.token, fx.stamp, label, giftId, opts);
+      fx.rule_ids.push(r.rule_id);
+      return r;
+    }
+    var g1 = gift('GauntletG1', 10), g2 = gift('GauntletG2', 10), g3 = gift('GauntletG3', 5);
+    var g3b = gift('GauntletG3b', 10), g4 = gift('GauntletG4', 2), g5 = gift('GauntletG5', 10);
+    var allGifts = [g1, g2, g3, g3b, g4, g5];
+    var R1 = rule('GauntletG1', g1.gift_id, { condition_type:'required_items', repeat_mode:'per_threshold', gift_qty:1,
+      condition_json:{ match_mode:'all', required_items:[
+        { product_id:cardA.id, variant_key:'', min_qty:1 },
+        { product_id:key2.id, variant_key:'', min_qty:1 },
+        { product_id:key1.id, variant_key:'', min_qty:2 },
+        { product_id:badge.id, variant_key:K.NY, min_qty:2 },
+        { product_id:badge.id, variant_key:K.GY, min_qty:1 }
+      ] } });
+    var R2 = rule('GauntletG2', g2.gift_id, { condition_type:'required_items', repeat_mode:'per_threshold', gift_qty:2,
+      condition_json:{ match_mode:'any', required_items:[
+        { product_id:postcard.id, variant_key:'', min_qty:3 },
+        { product_id:postcard.id, variant_key:K.XG, min_qty:1 },
+        { product_id:badge.id, variant_key:K.GY, min_qty:2 }
+      ] } });
+    var R3 = rule('GauntletG3', g3.gift_id, { condition_type:'min_subtotal', repeat_mode:'per_threshold', gift_qty:1,
+      condition_json:{ min_subtotal:410 } });
+    var R3b = rule('GauntletG3b', g3b.gift_id, { condition_type:'min_subtotal', repeat_mode:'once_per_order', gift_qty:1,
+      condition_json:{ min_subtotal:1251 } });
+    rule('GauntletG4', g4.gift_id, { condition_type:'required_items', repeat_mode:'once_per_order', gift_qty:3,
+      condition_json:{ match_mode:'all', required_items:[{ product_id:postcard.id, variant_key:K.XM, min_qty:1 }] } });
+    var R5 = rule('GauntletG5', g5.gift_id, { condition_type:'required_items', repeat_mode:'per_threshold', gift_qty:1,
+      condition_json:{ match_mode:'all', required_items:[{ product_id:key1.id, variant_key:'', min_qty:5 }] } });
+    qaStep_(steps, 'สร้างของแถม 6 ชิ้น + กฎ 6 ข้อ', 'ok', { rule_ids:fx.rule_ids.slice() });
+
+    // ---------- cart ----------
+    var cart = [
+      qaCartItem_(postcard.id, 3, { Design:'A', Finish:'Matte' }),
+      qaCartItem_(postcard.id, 2, { Design:'B', Finish:'Matte' }),
+      qaCartItem_(postcard.id, 2, { Design:'Both', Finish:'Glossy' }),
+      qaCartItem_(postcard.id, 1, { Design:'Both', Finish:'Matte' }),
+      qaCartItem_(postcard.id, 1, { Finish:'Glossy', Design:'A' }),
+      qaCartItem_(badge.id, 2, { Frame:'None', Blood:'Yes' }),
+      qaCartItem_(badge.id, 1, { Frame:'Gold', Blood:'Yes' }),
+      qaCartItem_(badge.id, 1, { Blood:'Yes', Frame:'None' }),
+      qaCartItem_(key1.id, 2, {}),
+      qaCartItem_(key2.id, 1, {}),
+      qaCartItem_(cardA.id, 1, {})
+    ];
+    var expected = {
+      raw_subtotal:1540, direct_subtotal:1250, subtotal:1156, order_discount:116,
+      subtotal_after_order_discount:1040, shipping_fee:37, total:1077,
+      lines:[
+        { label:'Postcard A/Matte',     pid:postcard.id, key:K.AM, qty:3, base:30,  final:26,  promo:CW.promotion_id },
+        { label:'Postcard B/Matte',     pid:postcard.id, key:K.BM, qty:2, base:45,  final:38,  promo:C3.promotion_id },
+        { label:'Postcard Both/Glossy', pid:postcard.id, key:K.XG, qty:2, base:70,  final:45,  promo:C2.promotion_id },
+        { label:'Postcard Both/Matte',  pid:postcard.id, key:K.XM, qty:1, base:70,  final:0,   promo:D1.promotion_id },
+        { label:'Postcard A/Glossy',    pid:postcard.id, key:K.AG, qty:1, base:40,  final:34,  promo:CW.promotion_id },
+        { label:'Badge None/Yes',       pid:badge.id,    key:K.NY, qty:3, base:40,  final:0,   promo:D1.promotion_id },
+        { label:'Badge Gold/Yes',       pid:badge.id,    key:K.GY, qty:1, base:370, final:367, promo:C4.promotion_id },
+        { label:'Keychain1',            pid:key1.id,     key:'',   qty:2, base:150, final:147, promo:C4.promotion_id },
+        { label:'Keychain2',            pid:key2.id,     key:'',   qty:1, base:120, final:20,  promo:D2.promotion_id },
+        { label:'PostcardA',            pid:cardA.id,    key:'',   qty:1, base:200, final:197, promo:C4.promotion_id }
+      ],
+      gifts:[
+        { label:'G1', g:g1, rule:R1, qty:1,  condition_type:'required_items', match_mode:'all' },
+        { label:'G2', g:g2, rule:R2, qty:10, condition_type:'required_items', match_mode:'any' },
+        { label:'G3', g:g3, rule:R3, qty:3,  condition_type:'min_subtotal' }
+      ]
+    };
+    var expectedSum = expected.lines.reduce(function(s, l){ return s + l.final * l.qty; }, 0);
+    var expectedRaw = expected.lines.reduce(function(s, l){ return s + l.base * l.qty; }, 0);
+    qaAssert_(expectedSum === expected.subtotal && expectedRaw === expected.raw_subtotal,
+      'Test self-check: hand-computed lines must add up', { sum:expectedSum, raw:expectedRaw });
+
+    // ---------- promotion preview ----------
+    var pv = qaPreviewPromo_(cart);
+    expected.lines.forEach(function(exp) {
+      var ls = linesFor(pv.lines, exp.pid, exp.key);
+      var qty = ls.reduce(function(s, l){ return s + Number(l.qty || 0); }, 0);
+      qaAssert_(ls.length > 0 && qty === exp.qty && ls.every(function(l) {
+          return Number(l.unit_base_price) === exp.base && Number(l.unit_final_price) === exp.final
+            && Number(l.unit_discount_amount) === exp.base - exp.final
+            && l.promotion && String(l.promotion.promotion_id) === String(exp.promo);
+        }),
+        'Preview line mismatch: ' + exp.label, { expected:exp, actual:ls, preview:pv });
+    });
+    qaAssert_(Number(pv.subtotal_after_promo) === expected.direct_subtotal,
+      'Conditions must be judged on the direct-only subtotal 1250 (not raw 1540 / final 1156)', pv);
+    qaAssert_(Number(pv.subtotal) === expected.subtotal, 'Preview item subtotal must be 1156', pv);
+    qaAssert_(pv.order_discount && String(pv.order_discount.promotion.promotion_id) === String(OT2.promotion_id)
+      && Number(pv.order_discount.amount) === expected.order_discount
+      && Number(pv.subtotal_after_order_discount) === expected.subtotal_after_order_discount,
+      'Order-total tie (OT1 10% = 116 vs OT2 fixed 116) must go to the newer OT2', pv);
+
+    var eCW = qaPromoEligibleEntry_(pv, CW.promotion_id), eC2 = qaPromoEligibleEntry_(pv, C2.promotion_id);
+    var eC3 = qaPromoEligibleEntry_(pv, C3.promotion_id), eC4 = qaPromoEligibleEntry_(pv, C4.promotion_id);
+    var eOT1 = qaPromoEligibleEntry_(pv, OT1.promotion_id), eOT2 = qaPromoEligibleEntry_(pv, OT2.promotion_id);
+    qaAssert_(eCW && eCW.applied === true && (eCW.applied_lines || []).length === 2
+      && hasLine(eCW.applied_lines, postcard.id, K.AM) && hasLine(eCW.applied_lines, postcard.id, K.AG)
+      && hasLine(eCW.outpriced_lines, postcard.id, K.BM) && hasLine(eCW.outpriced_lines, postcard.id, K.XG)
+      && hasLine(eCW.outpriced_lines, postcard.id, K.XM),
+      'CW must win A/Matte + A/Glossy and be outpriced on B/Matte (tie), Both/Glossy, Both/Matte', eCW);
+    qaAssert_(eC2 && eC2.applied === true && hasLine(eC2.applied_lines, postcard.id, K.XG),
+      'C2 must qualify via Badge whole-product qty summed across SKUs (4 >= 3) and win Both/Glossy', eC2);
+    qaAssert_(eC3 && eC3.applied === true && hasLine(eC3.applied_lines, postcard.id, K.BM),
+      'C3 must qualify at exactly 9 postcards and win the 38-vs-38 tie on specificity', eC3);
+    qaAssert_(eC4 && eC4.applied === true && (eC4.applied_lines || []).length === 3
+      && hasLine(eC4.applied_lines, badge.id, K.GY) && hasLine(eC4.applied_lines, key1.id, '')
+      && hasLine(eC4.applied_lines, cardA.id, ''),
+      'C4 (min_subtotal exactly 1250) must win only Gold/Yes, Keychain1, PostcardA', eC4);
+    qaAssert_(eOT1 && eOT1.applied === false && Number(eOT1.order_discount_amount) === 116
+      && eOT2 && eOT2.applied === true && Number(eOT2.order_discount_amount) === 116,
+      'OT1 must qualify at 116 but lose the tie; OT2 applies 116', { ot1:eOT1, ot2:eOT2 });
+    [C5, C6, OT3].forEach(function(p) {
+      qaAssert_(!qaPromoEligibleHas_(pv, p.promotion_id), 'Promotion must NOT qualify: ' + p.payload.name, pv);
+    });
+    var nC5 = nearPromo(pv, C5.promotion_id), nC6 = nearPromo(pv, C6.promotion_id), nOT3 = nearPromo(pv, OT3.promotion_id);
+    qaAssert_(nC5 && nC5.near && nC5.near.type === 'min_subtotal' && Number(nC5.near.remaining) === 1
+      && Number(nC5.near.target) === 1251,
+      'C5 near-miss must be exactly 1 baht short of 1251 on the direct subtotal', nC5);
+    qaAssert_(nC6 && nC6.near && nC6.near.missing && nC6.near.missing.length === 1
+      && nC6.near.missing[0].variant_key === K.GY && Number(nC6.near.missing[0].have) === 1
+      && Number(nC6.near.missing[0].need) === 1,
+      'C6 near-miss must say Gold/Yes have 1, need 1 more', nC6);
+    qaAssert_(nOT3 && nOT3.near && nOT3.near.missing && nOT3.near.missing.length === 1
+      && Number(nOT3.near.missing[0].have) === 9 && Number(nOT3.near.missing[0].need) === 1,
+      'OT3 near-miss must count all 9 postcards across 5 SKUs and need 1 more', nOT3);
+    qaStep_(steps, 'ตรวจ promotion preview ทุกบรรทัด + winner + near-miss', 'ok', {
+      direct_subtotal:pv.subtotal_after_promo, subtotal:pv.subtotal, order_discount:pv.order_discount
+    });
+
+    // ---------- gift preview ----------
+    var gp = qaCall_('previewGiftEligibilityRpc', [{ items:cart }]);
+    qaAssertOk_(gp);
+    qaAssert_(Number(gp.subtotal_after_promo) === expected.direct_subtotal, 'Gift basis must be the direct subtotal 1250', gp);
+    expected.gifts.forEach(function(exp) {
+      var e = eligibleRule(gp, exp.rule.rule_id);
+      qaAssert_(e && e.gift && String(e.gift.gift_id) === String(exp.g.gift_id) && Number(e.gift.qty) === exp.qty
+        && e.condition_type === exp.condition_type && (!exp.match_mode || e.match_mode === exp.match_mode),
+        'Gift preview mismatch: ' + exp.label, { expected:exp, actual:e, preview:gp });
+    });
+    qaAssert_(!eligibleRule(gp, R3b.rule_id) && !eligibleRule(gp, R5.rule_id),
+      'G3b (min 1251) and G5 (Keychain1 >= 5) must not be eligible', gp);
+    qaStep_(steps, 'ตรวจ gift preview', 'ok', { g1:1, g2:10, g3:3 });
+
+    // ---------- submit (with matching client_pricing) ----------
+    var payload = qaBuildOrderPayloadForProduct_('qa-sku-gauntlet', fx.stamp, 'Buyer', postcard.id, fx.shipping, { items:cart });
+    payload.client_pricing = qaRuleOrderClientPricingFromPreview_(pv, cart, expected.shipping_fee);
+    qaAssert_(Number(payload.client_pricing.total) === expected.total, 'client_pricing total must be 1077', payload.client_pricing);
+    var submit = qaSubmitAndTrack_(payload, fx.order_ids);
+    qaAssertOk_(submit);
+    var orderIds = qaOrderIdsFromSubmit_(submit);
+    qaAssert_(orderIds.length === 1, 'Gauntlet must create exactly one order', submit);
+    var orderId = orderIds[0];
+    var orderToken = submit.token || (submit.orders && submit.orders[0] && submit.orders[0].token) || '';
+    expected.gifts.forEach(function(exp) {
+      var a = (submit.gifts_attached || []).filter(function(x){ return String(x.gift_id) === String(exp.g.gift_id); })[0];
+      qaAssert_(a && Number(a.qty) === exp.qty, 'Attached gift qty mismatch: ' + exp.label, { expected:exp, response:submit });
+    });
+    qaAssert_((submit.gifts_skipped || []).some(function(x){ return String(x.gift_id) === String(g4.gift_id); })
+      && !(submit.gifts_attached || []).some(function(x){ return String(x.gift_id) === String(g4.gift_id); }),
+      'G4 (3 needed, stock 2) must be skipped as a whole, never partially attached', submit);
+    [g3b, g5].forEach(function(g) {
+      qaAssert_(!(submit.gifts_attached || []).some(function(x){ return String(x.gift_id) === String(g.gift_id); }),
+        'Ineligible gift must not be attached: ' + g.label, submit);
+    });
+    qaStep_(steps, 'submit order เดียว', 'ok', { order_id:orderId, gifts_attached:submit.gifts_attached, gifts_skipped:submit.gifts_skipped });
+
+    // ---------- persisted order + token read ----------
+    var order = qaReadOrder_(fx.token, orderId);
+    var tokenRead = qaCall_('getOrderByTokenRpc', [orderToken]);
+    qaAssertOk_(tokenRead);
+    [['admin', order], ['token', tokenRead.record]].forEach(function(pair) {
+      var rec = pair[1] || {};
+      expected.lines.forEach(function(exp) {
+        var ls = linesFor(rec.items, exp.pid, exp.key);
+        var qty = ls.reduce(function(s, l){ return s + Number(l.qty || 0); }, 0);
+        var sub = ls.reduce(function(s, l){ return s + Number(l.subtotal || 0); }, 0);
+        qaAssert_(ls.length > 0 && qty === exp.qty && sub === exp.final * exp.qty && ls.every(function(l) {
+            return Number(l.unit_base_price) === exp.base && Number(l.unit_final_price) === exp.final
+              && l.promotion && String(l.promotion.promotion_id) === String(exp.promo);
+          }),
+          pair[0] + ' persisted line mismatch: ' + exp.label, { expected:exp, actual:ls });
+      });
+      qaAssert_(Number(rec.subtotal) === expected.subtotal && rec.order_discount
+        && String(rec.order_discount.promotion.promotion_id) === String(OT2.promotion_id)
+        && Number(rec.order_discount.amount) === expected.order_discount
+        && Number(rec.shipping_fee) === expected.shipping_fee && Number(rec.total) === expected.total,
+        pair[0] + ' persisted totals mismatch (expect 1156 - 116 + 37 = 1077)', rec);
+    });
+    expected.gifts.forEach(function(exp) {
+      var gl = qaActiveGiftLines_(order, exp.g.gift_id);
+      qaAssert_(gl.length === 1 && Number(gl[0].gift_qty) === exp.qty && String(gl[0].rule_id) === String(exp.rule.rule_id),
+        'Persisted gift line mismatch: ' + exp.label, { expected:exp, lines:gl });
+    });
+    qaAssert_(qaActiveGiftLines_(order, g4.gift_id).length === 0, 'G4 must not be persisted', order);
+    qaStep_(steps, 'ตรวจ order ที่บันทึก (admin + token)', 'ok', { subtotal:order.subtotal, order_discount:order.order_discount, total:order.total });
+
+    // ---------- stock ----------
+    function stockSnapshot() {
+      return {
+        AM:qaGetSkuStock_(postcard.id, K.AM), AG:qaGetSkuStock_(postcard.id, K.AG), BM:qaGetSkuStock_(postcard.id, K.BM),
+        BG:qaGetSkuStock_(postcard.id, K.BG), XM:qaGetSkuStock_(postcard.id, K.XM), XG:qaGetSkuStock_(postcard.id, K.XG),
+        NY:qaGetSkuStock_(badge.id, K.NY), GY:qaGetSkuStock_(badge.id, K.GY), NN:qaGetSkuStock_(badge.id, K.NN),
+        key1:qaGetProductStock_(key1.id), key2:qaGetProductStock_(key2.id), cardA:qaGetProductStock_(cardA.id)
+      };
+    }
+    var initialStock = { AM:10, AG:5, BM:3, BG:-1, XM:4, XG:2, NY:5, GY:3, NN:-1, key1:20, key2:20, cardA:20 };
+    var expectAfter = { AM:7, AG:4, BM:1, BG:-1, XM:3, XG:0, NY:2, GY:2, NN:-1, key1:18, key2:19, cardA:19 };
+    var afterStock = stockSnapshot();
+    qaAssert_(JSON.stringify(afterStock) === JSON.stringify(expectAfter),
+      'SKU/product stock after submit mismatch (Badge None/Yes drains 2+1 from one SKU; Both/Glossy sells out)',
+      { expected:expectAfter, actual:afterStock });
+    var giftAfter = giftStocks(allGifts);
+    var expectGiftAfter = { GauntletG1:9, GauntletG2:0, GauntletG3:2, GauntletG3b:10, GauntletG4:2, GauntletG5:10 };
+    qaAssert_(JSON.stringify(giftAfter) === JSON.stringify(expectGiftAfter),
+      'Gift stock after submit mismatch', { expected:expectGiftAfter, actual:giftAfter });
+    qaStep_(steps, 'ตรวจสต็อก SKU/สินค้า/ของแถม หลัง submit', 'ok', { sku:afterStock, gifts:giftAfter });
+
+    // ---------- sold-out probe ----------
+    var probeIds = [];
+    var beforeCount = qaOrderCount_(fx.token);
+    var probePayload = qaBuildOrderPayloadForProduct_('qa-sku-gauntlet-probe', fx.stamp, 'Probe', postcard.id, fx.shipping, {
+      items:[qaCartItem_(postcard.id, 1, { Finish:'Glossy', Design:'Both' })]
+    });
+    var probe = qaSubmitAndTrack_(probePayload, probeIds);
+    probeIds.forEach(function(id){ fx.order_ids.push(id); });
+    qaAssertNoNewOrderAfterFailure_(fx.token, beforeCount, probe, probeIds, 'STOCK_INSUFFICIENT', probePayload);
+    qaAssert_(probe.variant_key === K.XG && Number(probe.available_qty) === 0,
+      'Sold-out probe must name Both/Glossy with 0 available', probe);
+    var afterProbe = stockSnapshot();
+    qaAssert_(JSON.stringify(afterProbe) === JSON.stringify(expectAfter), 'Failed probe must not touch any stock', afterProbe);
+    qaStep_(steps, 'Both/Glossy หมด -> probe ถูกปฏิเสธโดยไม่แตะสต็อก', 'ok', { error:probe.error });
+
+    // ---------- cancel restores everything exactly ----------
+    qaAssertOk_(qaCall_('orderUpdateStatusRpc', [fx.token, orderId, 'cancelled', 'qa sku gauntlet cancel']));
+    var restored = stockSnapshot();
+    qaAssert_(JSON.stringify(restored) === JSON.stringify(initialStock),
+      'Cancel must restore every SKU/product stock exactly', { expected:initialStock, actual:restored });
+    var giftRestored = giftStocks(allGifts);
+    var expectGiftRestored = { GauntletG1:10, GauntletG2:10, GauntletG3:5, GauntletG3b:10, GauntletG4:2, GauntletG5:10 };
+    qaAssert_(JSON.stringify(giftRestored) === JSON.stringify(expectGiftRestored),
+      'Cancel must restore gift stock exactly (and never credit the skipped G4)', { expected:expectGiftRestored, actual:giftRestored });
+    qaStep_(steps, 'ยกเลิกออร์เดอร์ -> คืนสต็อกครบทุก SKU และของแถม', 'ok', { sku:restored, gifts:giftRestored });
+
+    output = { steps:steps, order_id:orderId, expected:{ subtotal:expected.subtotal, order_discount:expected.order_discount, total:expected.total } };
+  } catch (err) {
+    caught = err;
+    qaStep_(steps, 'เกิดข้อผิดพลาด', 'failed', { error:String(err && err.message || err) });
+  }
+  var cleanup = qaCleanupCommerceFixture_(fx);
+  qaStep_(steps, 'cleanup SKU gauntlet fixtures', cleanup && cleanup.ok ? 'ok' : 'failed', { cleanup:cleanup });
+  if (caught) {
+    caught.details = Object.assign({}, caught.details || {}, { steps:steps, cleanup:cleanup });
+    throw caught;
+  }
+  qaAssert_(cleanup && cleanup.ok === true, 'SKU gauntlet cleanup failed', cleanup);
+  output.cleanup = cleanup;
+  return output;
 }

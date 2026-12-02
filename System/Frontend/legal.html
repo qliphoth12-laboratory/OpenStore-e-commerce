@@ -50,7 +50,7 @@
 <body>
 <script>window._EXEC_URL = '<?!= typeof execUrl !== "undefined" ? execUrl : "" ?>';</script>
 <script id="server-cfg" type="application/json"><?!= typeof siteCfgJs !== 'undefined' ? siteCfgJs.replace(/</g, '\\u003c').replace(/>/g, '\\u003e') : '{}' ?></script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
 <style>
 /* Page-specific visual refinements; behavior and copy remain in place. */
 #mainContent>.panel {

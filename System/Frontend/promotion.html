@@ -87,10 +87,7 @@
     .selected .pm-picker-price.has-preview > .pm-price-normal { display:none; }
     .selected .pm-picker-price.has-preview > .pm-price-discount { display:inline-flex; }
     .pm-variant-price { display:inline-flex; margin-left:3px; padding-left:7px; border-left:1px solid var(--border); font-size:12px; }
-    .pm-variant-chip.selected .pm-variant-price { border-left-color:var(--ink-muted); }
-    .pm-variant-chip.selected .pm-price-old,
-    .pm-variant-chip.selected .pm-price-arrow { color:var(--ink-muted); }
-    .pm-variant-chip.selected .pm-price-new { color:var(--danger-border); }
+    .pm-variant-chip.selected .pm-variant-price { border-left-color:var(--info-border); }
     .cond-row { display:flex; align-items:center; gap:8px; padding:8px; border:1px solid var(--border); border-radius:10px; background:#fff; margin-bottom:6px; }
     .cond-row .picker-thumb-wrap { width:42px; height:42px; aspect-ratio:auto; flex-shrink:0; }
     .cond-row.is-dup { background:var(--danger-bg); border-color:var(--danger-border); }
@@ -100,8 +97,10 @@
     .pm-variant-chip { display:inline-flex; align-items:center; gap:4px; padding:4px 10px; border:1.5px solid var(--border); border-radius:999px; font-size:.75rem; cursor:pointer; background:#fff; user-select:none; transition:border-color .15s, background .15s, box-shadow .15s; }
     .pm-variant-chip:hover { border-color:var(--ink-muted); }
     .pm-variant-chip:focus-visible { outline:3px solid rgba(17,24,39,.22); outline-offset:2px; }
-    .pm-variant-chip.selected { background:var(--ink); color:#fff; border-color:var(--ink); box-shadow:0 2px 7px rgba(17,24,39,.2); }
-    .pm-variant-chip.selected::before { content:'✓'; font-weight:800; }
+    /* แบบ checkbox: พื้นสว่างเสมอ อ่านราคาได้ชัด — สถานะเลือกดูจากกล่องติ๊ก + ขอบสีฟ้า */
+    .pm-variant-chip::before { content:''; flex:0 0 auto; width:15px; height:15px; margin-right:2px; border:1.5px solid var(--ink-muted); border-radius:4px; background:#fff; display:inline-grid; place-items:center; font-size:11px; font-weight:800; line-height:1; color:#fff; }
+    .pm-variant-chip.selected { background:var(--info-bg); color:var(--ink); border-color:var(--info); box-shadow:none; }
+    .pm-variant-chip.selected::before { content:'✓'; background:var(--info); border-color:var(--info); }
     .pm-variant-chip.disabled { opacity:.5; cursor:not-allowed; border-color:var(--border); background:var(--surface-subtle); color:var(--ink-muted); }
     .pm-variant-chip.disabled:hover { border-color:var(--danger-border); }
     .cond-row.picker-disabled { opacity:.62; cursor:not-allowed; }
@@ -122,7 +121,7 @@
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
 <style>
 /* Page-specific visual refinements; behavior and copy remain in place. */
 .promo-guide {
@@ -171,9 +170,9 @@
   border-radius:4px
 }
 .pm-variant-chip.selected {
-  background:var(--accent);
-  color:var(--white);
-  border-color:var(--accent);
+  background:var(--info-bg);
+  color:var(--ink);
+  border-color:var(--info);
   box-shadow:none
 }
 .cond-row {

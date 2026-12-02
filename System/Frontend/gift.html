@@ -64,7 +64,7 @@
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
 <style>
 /* Page-specific visual refinements; behavior and copy remain in place. */
 main .panel {
@@ -78,8 +78,9 @@ main .panel {
   color:var(--ink-secondary)
 }
 .nav-tabs .nav-link.active {
-  color:var(--ink);
-  border-color:var(--border) var(--border) var(--panel)
+  background:var(--ink);
+  color:var(--white);
+  border-color:var(--ink)
 }
 .picker-card,.selected-chip,.cond-row,.gr-repeat-preview,.grp-ex {
   border-radius:6px;
