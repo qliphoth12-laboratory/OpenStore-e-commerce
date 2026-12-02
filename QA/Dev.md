@@ -1,6 +1,6 @@
 # QA Developer Guide
 
-คู่มือนี้อ้างอิง **Open Storefront `v1.1.0`** และอธิบายเครื่องมือทดสอบทั้งหมดใน folder `QA/`
+คู่มือนี้อ้างอิง **Open Storefront `v1.2.0`** และอธิบายเครื่องมือทดสอบทั้งหมดใน folder `QA/`
 ครอบคลุม Unit, Performance, Integration และ E2E รวมถึงวิธีติดตั้ง ตั้งค่า รัน และอ่านผล
 
 ---

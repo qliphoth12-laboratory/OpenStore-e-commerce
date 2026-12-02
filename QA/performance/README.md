@@ -1,6 +1,6 @@
 # Performance Test สำหรับหน้า Storefront
 
-เอกสารนี้อ้างอิง storefront ของ **Open Storefront `v1.1.0`**
+เอกสารนี้อ้างอิง storefront ของ **Open Storefront `v1.2.0`**
 
 โฟลเดอร์นี้เป็นเครื่องมือทดสอบ performance ของหน้า `index.html` / storefront ที่ deploy ผ่าน Google Apps Script Web App แล้ว โดยเน้น Phase แรกเป็นการยิง `GET` หน้าเว็บเท่านั้น เพื่อวัดแบบคร่าว ๆ ว่าระบบยังตอบสนองได้ดีถึงผู้ใช้พร้อมกันประมาณกี่คน
 

@@ -1,6 +1,6 @@
 # Chromium E2E Tests
 
-ชุดนี้อ้างอิง **Open Storefront `v1.1.0`** และรัน Browser E2E บน Chromium กับ deployed Google Apps Script Web App จริง
+ชุดนี้อ้างอิง **Open Storefront `v1.2.0`** และรัน Browser E2E บน Chromium กับ deployed Google Apps Script Web App จริง
 helper สำหรับสร้าง/แก้/ล้างข้อมูลทดสอบอยู่เฉพาะใน `QA/Integration/integration-tests.gs`
 
 ## เตรียม Apps Script
