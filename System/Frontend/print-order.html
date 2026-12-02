@@ -27,7 +27,7 @@
     .filter-tab.active { background:#111827; color:#fff; border-color:#111827; }
     .empty-state { text-align:center; padding:3rem 1rem; color:var(--muted); }
     .empty-state i { font-size:2.5rem; display:block; margin-bottom:.75rem; opacity:.4; }
-    .pill { border-radius:999px; }
+    .pill { border-radius: var(--radius, 6px); }
     .btn-export-teal { background:#0f766e; color:#fff; border:none; }
     .btn-export-teal:hover { background:#0d6b63; color:#fff; }
     .btn-export-teal:disabled { background:#0f766e; opacity:.65; color:#fff; }
@@ -38,7 +38,49 @@
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
+<style>
+/* Page-specific visual refinements; behavior and copy remain in place. */
+main .panel {
+  box-shadow:none
+}
+main .container>.panel:first-child {
+  background:var(--surface-subtle)
+}
+#tablePanel {
+  overflow:hidden
+}
+#tablePanel>.d-flex:first-child {
+  padding-bottom:var(--space-4);
+  border-bottom:1px solid var(--border)
+}
+#exportBar {
+  border:1px solid var(--border);
+  border-radius:6px;
+  background:var(--surface-subtle);
+  padding:var(--space-3)
+}
+#genProgress {
+  color:var(--ink-secondary)
+}
+.btn-export-teal {
+  border-radius:6px
+}
+@media(max-width:575.98px) {
+  #exportBar,#exportBar>.d-flex {
+    flex-wrap:wrap;
+    max-width:100%
+  }
+  #exportBar .ms-auto {
+    margin-left:0!important
+  }
+  #tablePanel .filter-tabs {
+    overflow-x:auto;
+    flex-wrap:nowrap
+  }
+}
+</style>
+
 
 <div class="app">
   <aside class="sidebar">

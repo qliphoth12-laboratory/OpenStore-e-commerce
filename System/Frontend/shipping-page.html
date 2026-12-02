@@ -11,7 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <style>
-    .pill { border-radius: 999px; }
+    .pill { border-radius: var(--radius, 6px); }
     .fw-semibold { font-weight: 600 !important; }
     .empty-state { text-align: center; padding: 3rem 1rem; color: var(--muted); }
     .empty-state > i { font-size: 2.5rem; display: block; margin-bottom: .75rem; opacity: .4; }
@@ -37,42 +37,42 @@
     .card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
     .card-meta-text { font-size: .75rem; color: var(--muted); }
     .card-actions { display: flex; gap: 5px; flex-shrink: 0; }
-    .card-btn { width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--border); background: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: .85rem; transition: all .15s; color: #374151; }
-    .card-btn:hover { border-color: #9ca3af; background: #f9fafb; }
-    .card-btn.danger:hover { border-color: #fca5a5; background: #fff5f5; color: #dc2626; }
+    .card-btn { width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--border); background: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: .85rem; transition: all .15s; color: var(--ink-secondary); }
+    .card-btn:hover { border-color: var(--ink-muted); background: var(--surface-subtle); }
+    .card-btn.danger:hover { border-color: var(--danger-border); background: #fff5f5; color: var(--danger); }
 
     .card-body { padding: .75rem 1.1rem .9rem; flex: 1; }
 
     .method-badge {
       display: inline-flex; align-items: center; gap: 4px;
       border-radius: 999px; padding: .18rem .6rem;
-      font-size: .72rem; font-weight: 600;
+      font-size: 12px; font-weight: 600;
     }
-    .method-badge.flat   { background: #f1f5f9; color: #475569; }
-    .method-badge.weight { background: #f1f5f9; color: #475569; }
-    .badge-aftership { background: #f3f4f6; color: #6b7280; border: 1px solid #e5e7eb; font-size: .68rem; font-weight: 600; border-radius: 999px; padding: .15rem .5rem; display: inline-flex; align-items: center; gap: 3px; }
-    .badge-inactive { background: #f3f4f6; color: #9ca3af; border: 1px solid #e5e7eb; font-size: .68rem; font-weight: 600; border-radius: 999px; padding: .15rem .5rem; }
+    .method-badge.flat   { background: var(--surface-subtle); color: var(--ink-secondary); }
+    .method-badge.weight { background: var(--surface-subtle); color: var(--ink-secondary); }
+    .badge-aftership { background: var(--surface-subtle); color: var(--ink-muted); border: 1px solid var(--border); font-size: 12px; font-weight: 600; border-radius: 999px; padding: .15rem .5rem; display: inline-flex; align-items: center; gap: 3px; }
+    .badge-inactive { background: var(--surface-subtle); color: var(--ink-muted); border: 1px solid var(--border); font-size: 12px; font-weight: 600; border-radius: 999px; padding: .15rem .5rem; }
 
     /* Carrier picker */
     .carrier-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:.5rem; }
-    .carrier-btn { border:1.5px solid var(--border); border-radius:14px; padding:.7rem .4rem .65rem; background:#fff; cursor:pointer; text-align:center; transition:all .15s; font-size:.73rem; font-weight:600; color:#374151; width:100%; }
-    .carrier-btn:hover { border-color:#9ca3af; background:#f9fafb; }
-    .carrier-btn.selected { border-color:#111827; background:#f8fafc; box-shadow:0 0 0 2px #111827; color:#111827; }
-    .carrier-icon { width:52px; height:52px; border-radius:10px; overflow:hidden; display:flex; align-items:center; justify-content:center; margin:0 auto .5rem; background:#f3f4f6; }
+    .carrier-btn { border:1.5px solid var(--border); border-radius:14px; padding:.7rem .4rem .65rem; background:#fff; cursor:pointer; text-align:center; transition:all .15s; font-size:12px; font-weight:600; color:var(--ink-secondary); width:100%; }
+    .carrier-btn:hover { border-color:var(--ink-muted); background:var(--surface-subtle); }
+    .carrier-btn.selected { border-color:var(--ink); background:var(--surface-subtle); box-shadow:0 0 0 2px #111827; color:var(--ink); }
+    .carrier-icon { width:52px; height:52px; border-radius:10px; overflow:hidden; display:flex; align-items:center; justify-content:center; margin:0 auto .5rem; background:var(--surface-subtle); }
     .carrier-icon img { width:100%; height:100%; object-fit:contain; }
     .carrier-icon-initial { width:52px; height:52px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:1rem; color:#fff; margin:0 auto .5rem; }
     .carrier-btn-label { display:block; line-height:1.25; }
     /* Company card logo */
     .company-logo { width:30px; height:30px; object-fit:contain; border-radius:6px; flex-shrink:0; }
-    .company-logo-initial { width:30px; height:30px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-weight:800; font-size:.7rem; color:#fff; flex-shrink:0; }
+    .company-logo-initial { width:30px; height:30px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-weight:800; font-size:12px; color:#fff; flex-shrink:0; }
 
     /* Method editor inside modal */
     .method-block {
-      background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
+      background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 12px;
       padding: .85rem 1rem; margin-bottom: .75rem;
     }
     .method-block.has-error {
-      background: #fffafa; border-color: #fca5a5;
+      background: #fffafa; border-color: var(--danger-border);
       box-shadow: 0 0 0 3px rgba(220,38,38,.06);
     }
     .method-block-header {
@@ -81,31 +81,90 @@
     .method-name-field { width: min(100%, 220px); }
     .method-name-field .form-control { max-width: none; }
     .method-block.has-error [data-field="name"] {
-      border-color: #dc2626;
+      border-color: var(--danger);
       box-shadow: 0 0 0 .15rem rgba(220,38,38,.08);
     }
     .method-error-text {
       display: none; align-items: center; gap: 4px;
-      margin-top: 4px; color: #991b1b; font-size: .74rem; font-weight: 600;
+      margin-top: 4px; color: var(--danger); font-size: 12px; font-weight: 600;
     }
     .method-block.has-error .method-error-text { display: flex; }
     .bracket-row { display: flex; gap: 6px; align-items: center; margin-bottom: 5px; }
     .bracket-row input { flex: 1; font-size: .82rem; }
-    .bracket-row input[readonly] { background: #f3f4f6; color: #6b7280; cursor: not-allowed; }
+    .bracket-row input[readonly] { background: var(--surface-subtle); color: var(--ink-muted); cursor: not-allowed; }
     .bracket-row .del-bracket { padding: 3px 8px; }
 
     /* Mode toggle buttons */
     .mode-btn {
-      border: 1.5px solid var(--border); background: #fff; color: #374151;
+      border: 1.5px solid var(--border); background: #fff; color: var(--ink-secondary);
       border-radius: 8px; padding: .3rem .9rem; font-size: .82rem; font-weight: 600;
       cursor: pointer; transition: all .15s;
     }
-    .mode-btn.active { background: #111827; color: #fff; border-color: #111827; }
+    .mode-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
   </style>
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
+<style>
+/* Page-specific visual refinements; behavior and copy remain in place. */
+.company-card {
+  border-color:var(--border);
+  border-radius:6px;
+  box-shadow:none
+}
+.company-card:hover {
+  box-shadow:var(--shadow)
+}
+.card-head {
+  gap:var(--space-3)
+}
+.card-info {
+  min-width:0
+}
+.card-meta-text {
+  color:var(--ink-secondary);
+  font-size:13px
+}
+.card-actions {
+  flex-wrap:wrap;
+  gap:var(--space-1)
+}
+.card-btn,.carrier-btn,.method-block,.mode-btn {
+  border-radius:6px;
+  box-shadow:none
+}
+.method-badge {
+  background:var(--surface-subtle);
+  color:var(--ink-secondary);
+  border-color:var(--border)
+}
+.method-error-text {
+  color:var(--danger);
+  font-size:13px
+}
+.method-block.has-error {
+  border-color:var(--danger)
+}
+@media(max-width:575.98px) {
+  .card-head {
+    flex-wrap:wrap
+  }
+  .card-actions {
+    width:100%
+  }
+  .carrier-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+  .bracket-row {
+    flex-wrap:wrap
+  }
+  .bracket-row input {
+    min-width:0
+  }
+}
+</style>
+
 <div class="app">
 
   <!-- Sidebar -->
@@ -207,17 +266,17 @@
 
         <!-- Tracking provider select -->
         <div class="mb-3" id="autoTrackingSection">
-          <div id="autoTrackingCard" style="border-radius:10px;border:1.5px solid #e5e7eb;padding:.85rem 1rem;background:#fff;transition:border-color .2s,background .2s">
+          <div id="autoTrackingCard" style="border-radius:10px;border:1.5px solid var(--border);padding:.85rem 1rem;background:#fff;transition:border-color .2s,background .2s">
             <div class="d-flex align-items-center gap-2 mb-2">
-              <i class="bi bi-radar" style="font-size:1.05rem;color:#6b7280"></i>
+              <i class="bi bi-radar" style="font-size:1.05rem;color:var(--ink-muted)"></i>
               <span class="fw-semibold" style="font-size:.92rem">ติดตามพัสดุอัตโนมัติ</span>
             </div>
-            <div style="font-size:.78rem;color:#9ca3af;line-height:1.4;margin-bottom:.6rem">เลือกผู้ให้บริการ: AfterShip, ไปรษณีย์ไทย API หรือ ETracking</div>
-            <select class="form-select form-select-sm" id="cmpTrackingProvider" onchange="_onProviderChange()" style="background:#fff;color:#374151;border-color:#d1d5db"></select>
+            <div style="font-size:.78rem;color:var(--ink-muted);line-height:1.4;margin-bottom:.6rem">เลือกผู้ให้บริการ: AfterShip, ไปรษณีย์ไทย API หรือ ETracking</div>
+            <select class="form-select form-select-sm" id="cmpTrackingProvider" onchange="_onProviderChange()" style="background:#fff;color:var(--ink-secondary);border-color:var(--border)"></select>
             <!-- locked message -->
-            <div id="autoTrackingLockedMsg" class="mt-2" style="display:none;border-radius:7px;background:#f0f9ff;border:1px solid #bae6fd;padding:.45rem .7rem;font-size:.77rem;color:#0369a1;align-items:center;justify-content:space-between;gap:.5rem">
+            <div id="autoTrackingLockedMsg" class="mt-2" style="display:none;border-radius:7px;background:var(--info-bg);border:1px solid #bae6fd;padding:.45rem .7rem;font-size:.77rem;color:var(--info);align-items:center;justify-content:space-between;gap:.5rem">
               <span id="autoTrackingLockedText"><i class="bi bi-info-circle me-1" style="color:#0284c7"></i>ต้องตั้งค่า API Key ก่อนจึงจะเปิดใช้ได้</span>
-              <button type="button" class="btn btn-sm pill flex-shrink-0" style="font-size:.72rem;padding:.2rem .6rem;border:1px solid #7dd3fc;color:#0369a1;background:transparent" onclick="_recheckProviderKeys()">
+              <button type="button" class="btn btn-sm pill flex-shrink-0" style="font-size:12px;padding:.2rem .6rem;border:1px solid #7dd3fc;color:var(--info);background:transparent" onclick="_recheckProviderKeys()">
                 <i class="bi bi-arrow-clockwise me-1"></i>รีเฟรช
               </button>
             </div>
@@ -432,7 +491,7 @@ function companyCardHtml(c) {
     const icon = m.mode === 'weight' ? '<i class="bi bi-speedometer2"></i>' : '<i class="bi bi-tag"></i>';
     const cls  = m.mode === 'weight' ? 'weight' : 'flat';
     return `<span class="method-badge ${cls}">${icon} ${escHtml(m.name)}</span>`;
-  }).join('') || '<span style="font-size:.78rem;color:#9ca3af">ยังไม่มีวิธีจัดส่ง</span>';
+  }).join('') || '<span style="font-size:.78rem;color:var(--ink-muted)">ยังไม่มีวิธีจัดส่ง</span>';
   const logoHtml = _carrierLogoHtml(c.carrier_id, c.name, 36, 'company-logo-initial');
   const providerBadgeMap = {
     aftership: '<span class="badge-aftership"><i class="bi bi-radar"></i>AfterShip</span>',
@@ -575,7 +634,7 @@ function addMethodBlock(data) {
           <i class="bi bi-plus-lg"></i> เพิ่มช่วง
         </button>
       </div>
-      <div class="brackets-header d-flex gap-1 mb-1" style="font-size:.72rem;color:#9ca3af;font-weight:600">
+      <div class="brackets-header d-flex gap-1 mb-1" style="font-size:12px;color:var(--ink-muted);font-weight:600">
         <div style="flex:1">ตั้งแต่ (กรัม)</div>
         <div style="flex:1">ถึง (กรัม)</div>
         <div style="flex:1">ราคา (฿)</div>

@@ -164,7 +164,7 @@ function sheetProd_(){
   // sale_mode (col 20) is the single source of truth for sale status.
   // active, sale_enabled, sale_no_end_date remain in the sheet for historical
   // compatibility but are no longer read by active code paths.
-  const head = ['id','title','desc','price','badge','image_drive_file_id','image_url','created_at','updated_at','active','variants_json','extra_images_json','weight_grams','allowed_shipping_ids','stock','sale_enabled','sale_starts_at','sale_ends_at','sale_no_end_date','sale_mode'];
+  const head = ['id','title','desc','price','badge','image_drive_file_id','image_url','created_at','updated_at','active','variants_json','extra_images_json','weight_grams','allowed_shipping_ids','stock','sale_enabled','sale_starts_at','sale_ends_at','sale_no_end_date','sale_mode','variant_skus_json'];
   const firstCell = sh.getLastColumn() > 0 ? sh.getRange(1,1).getValue() : '';
   const curCols = sh.getLastColumn();
   if(firstCell !== 'id'){
@@ -353,7 +353,7 @@ function rebuildSnap_() {
   try {
     const sh = sheetProd_();
     const n = sh.getLastRow();
-    const rows = (n<2)? [] : sh.getRange(2,1,n-1,20).getValues().map(r=>{
+    const rows = (n<2)? [] : sh.getRange(2,1,n-1,PROD_COL_VARIANT_SKUS).getValues().map(r=>{
       var saleMode = String(r[19]||'').trim().toLowerCase();
       if (saleMode !== 'disabled' && saleMode !== 'always' && saleMode !== 'scheduled') {
         // Defensive fallback if backfill hasn't run on this row yet.
@@ -385,9 +385,11 @@ function rebuildSnap_() {
         stock:(function(){ var v=Number(r[14]); return isNaN(v) ? -1 : v; })(),
         sale_starts_at: String(r[16]||''),
         sale_ends_at: String(r[17]||''),
-        sale_mode: saleMode
+        sale_mode: saleMode,
+        variant_skus: _parseVariantSkusCell_(r[PROD_COL_VARIANT_SKUS - 1])
       };
     });
+    rows.forEach(attachVariantSkuSnapshot_);
     applyPromotionsToProducts_(rows, new Date());
     applySaleStatusToProducts_(rows, new Date());
     setSnap_(rows);
@@ -398,6 +400,30 @@ function rebuildSnap_() {
   } finally {
     try { lock.releaseLock(); } catch(_) {}
   }
+}
+
+// Snapshot fields derived from variants + SKUs (mutates the product row):
+//   variant_skus / variant_skus_source ('sku' | 'legacy' | '')
+//   options[].stock — SKU products: display aggregate per option
+//   min_price — lowest purchasable unit price (cards, publishability, sorting)
+function attachVariantSkuSnapshot_(prod) {
+  var groups = Array.isArray(prod.variants) ? prod.variants : [];
+  if (!groups.length) {
+    prod.variant_skus = null;
+    prod.variant_skus_source = '';
+    prod.min_price = Number(prod.price) || 0;
+    return prod;
+  }
+  if (prod.variant_skus) {
+    prod.variant_skus_source = 'sku';
+    prod.variants = annotateOptionStockFromSkus_(groups, prod.variant_skus);
+  } else {
+    prod.variant_skus = null;
+    prod.variant_skus_source = 'legacy';
+  }
+  var derived = deriveVariantProductPrice_(prod.variants, prod.price, prod.variant_skus);
+  prod.min_price = derived !== null ? derived : (Number(prod.price) || 0);
+  return prod;
 }
 
 // Patch product/variant stock in the cached snapshot in-place without re-reading
@@ -417,6 +443,13 @@ function _patchSnapshotStock_(updates) {
       var prod = byId[String(upd.product_id)];
       if (!prod) continue;
       if (typeof upd.prodStock === 'number') { prod.stock = upd.prodStock; patched = true; }
+      if (upd.skus && typeof upd.skus === 'object' && prod.variant_skus) {
+        // SKU product: replace the SKU map and recompute per-option display stock.
+        prod.variant_skus = upd.skus;
+        prod.variants = annotateOptionStockFromSkus_(prod.variants || [], upd.skus);
+        patched = true;
+        continue;
+      }
       if (Array.isArray(upd.variants) && Array.isArray(prod.variants)) {
         // Pre-index destination groups by name, and each group's options by label,
         // for O(1) lookups instead of O(n) .filter() chains. Index is per-product,
@@ -490,8 +523,70 @@ function syncSnapIfStale_() {
 
 /* ---------- web app ---------- */
 /** GAS template include helper — used by admin HTML files via <?!= include('admin-shared') ?> */
-function include(filename) {
+/** ค่าสไตล์หน้าแรกที่รองรับ (ต้องตรงกับ normalizeLayoutStyle ใน storefront-layouts.html) */
+function normalizeLayoutStyle_(v) {
+  var s = String(v == null ? '' : v).trim().toLowerCase();
+  if (s === 'night-street' || s === 'nightstreet' || s === 'night_street') s = 'night';
+  return ['classic', 'cinematic', 'gallery', 'night'].indexOf(s) >= 0 ? s : 'classic';
+}
+
+function normalizeTagStyle_(v) {
+  var s = String(v == null ? '' : v).trim().toLowerCase();
+  return ['current', 'diecut', 'offset', 'slant', 'ribbon', 'burst', 'ticket', 'tab', 'capsule', 'frame', 'quiet', 'gallery-burst', 'comic', 'heart', 'hang', 'stamp', 'rosette', 'blob', 'star'].indexOf(s) >= 0 ? s : 'current';
+}
+
+function normalizeSaleBadgeStyle_(v) {
+  return normalizeTagStyle_(v);
+}
+
+// Server-side only: called from template scriptlets (include_('admin-shared')).
+// The trailing underscore keeps it off google.script.run, which previously let
+// anyone fetch the raw source of any HTML file in the project.
+function include_(filename) {
   return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/**
+ * สร้าง template ของหน้า (ใช้ร่วมกันระหว่าง doGet กับ getStorefrontPreviewHtmlRpc)
+ * params = query parameters (token / layout / preview)
+ */
+function buildViewTemplate_(view, params) {
+  const t = HtmlService.createTemplateFromFile(view);
+  const bundle = buildConfigWithProducts_();
+  var _p = params || {};
+
+  t.siteCfgJs    = JSON.stringify(bundle.config);
+  t.siteCfgMeta  = JSON.stringify({ cfgTs: bundle.cfgTs, prodTs: bundle.prodTs });
+  try { t.execUrl = ScriptApp.getService().getUrl(); } catch(_) { t.execUrl = ''; }
+  t.orderToken   = _p.token ? String(_p.token) : '';
+  // สไตล์หน้าแรก — ใส่บน <html> ของ index ตั้งแต่ฝั่ง server เพื่อไม่ให้หน้ากระตุกตอนโหลด
+  var _theme = (bundle.config && bundle.config.theme) || {};
+  t.layoutStyle      = normalizeLayoutStyle_(_theme.layoutStyle);
+  t.tagStyle         = normalizeTagStyle_(_theme.tagStyle);
+  t.saleBadgeStyle   = normalizeSaleBadgeStyle_(_theme.saleBadgeStyle);
+  t.tagMotion        = t.tagStyle === 'current' ? 'off' : 'on';
+  t.saleMotion       = t.saleBadgeStyle === 'current' ? 'off' : 'on';
+  t.layoutBgImg      = (_theme.bgImage || _theme.bgImageDriveFileId) ? '1' : '0';
+  t.layoutBannerCrop = _theme.bannerCropBottom ? '1' : '0';
+  // ?layout=x — ทดสอบสไตล์โดยไม่บันทึก (E2E ใช้) — หน้า GAS อยู่ใน iframe ที่ไม่เห็น query จึงต้องส่งผ่าน server; ไม่ใช้กับ preview ของ edit-store
+  t.layoutOverride   = (_p.layout && _p.preview !== '1') ? normalizeLayoutStyle_(_p.layout) : '';
+  if (t.layoutOverride) t.layoutStyle = t.layoutOverride;
+  // โหมดตัวอย่างสดของ edit-store — ส่งผ่าน data-preview บน <html> (หน้าไม่เห็น query)
+  t.previewMode      = _p.preview === '1' ? '1' : '';
+  return t;
+}
+
+/**
+ * Public: HTML ของหน้าร้านในโหมดตัวอย่าง สำหรับตัวอย่างสดใน edit-store (ใส่ใน iframe ด้วย srcdoc)
+ * — ไม่ซ้อนเว็บแอป GAS ไว้ใน iframe ของเว็บแอป GAS อีกชั้น (เบราว์เซอร์มักบล็อกการยืนยันตัวตนข้ามเว็บ → ขาวเปล่า)
+ * เนื้อหาเหมือนหน้าร้านสาธารณะ จึงไม่ต้องใช้ token
+ */
+function getStorefrontPreviewHtmlRpc() {
+  try {
+    return { ok: true, html: buildViewTemplate_('index', { preview: '1' }).evaluate().getContent() };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
 }
 
 function doGet(e) {
@@ -526,13 +621,7 @@ function doGet(e) {
   }
 
   try {
-    const t = HtmlService.createTemplateFromFile(view);
-    const bundle = buildConfigWithProducts_();
-
-    t.siteCfgJs    = JSON.stringify(bundle.config);
-    t.siteCfgMeta  = JSON.stringify({ cfgTs: bundle.cfgTs, prodTs: bundle.prodTs });
-    try { t.execUrl = ScriptApp.getService().getUrl(); } catch(_) { t.execUrl = ''; }
-    t.orderToken   = (e && e.parameter && e.parameter.token) ? String(e.parameter.token) : '';
+    const t = buildViewTemplate_(view, (e && e.parameter) || {});
 
     // Public views can be embedded; admin/login pages use DEFAULT (blocks external iframes)
     var publicViews = ['index', 'order-view', 'privacy-policy', 'term_and_service'];
@@ -541,8 +630,10 @@ function doGet(e) {
       : HtmlService.XFrameOptionsMode.DEFAULT;
     // Page-view logging is NOT done here — it would add latency to every page
     // serve. The client fires logPageViewRpc asynchronously after render.
+    // GAS ignores <meta name="viewport"> inside the page — without this, phones render at 980px and zoom out
     return t.evaluate()
       .setTitle('Open Storefront')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1')
       .setXFrameOptionsMode(frameMode);
   } catch (err) {
     enqueueLog_('web.render_error', { category:['web'], type:['error'], outcome:'failure',
@@ -682,7 +773,8 @@ function appendProd_(obj){
     sw.starts_at || '',
     sw.ends_at || '',
     legacyNoEndDate,
-    saleMode]);
+    saleMode,
+    (obj.variant_skus && (obj.variants||[]).length) ? JSON.stringify(obj.variant_skus) : '']);
   rebuildSnap_(); return id;
 }
 
@@ -779,7 +871,7 @@ function getSiteConfigTs_() {
 // Owner-only escape hatch for debug/recovery — writes raw site config JSON with
 // NO schema validation. The `payment` key is stripped before writing because
 // payment data lives in its own sheet and must only be mutated via
-// savePaymentConfigRpc (which is OTP-gated). Not called by any UI page; intended
+// verifyPaymentOtpAndSaveRpc → savePaymentConfig_ (OTP-gated). Not called by any UI page; intended
 // for manual use from the Apps Script editor. Every call is logged for audit.
 function setSiteConfigJsonForce(token, json) {
   var sess = requireOwner_(token);
@@ -813,6 +905,7 @@ function getDefaultSiteConfig_() {
     promptpay_number: "",
     promptpay_account_name: "",
     order_token_expires_days: 120,
+    unpaid_hold_hours: 24, // order ที่ยังไม่ชำระเกินกี่ชั่วโมงจะถูกยกเลิกอัตโนมัติ + คืนสต็อก (0 = ปิด)
     mascotSize: 300,
     mascotDisplayMode: "fullwidth",
     contact_platforms: ["facebook", "line", "twitter"],
@@ -825,21 +918,24 @@ function getDefaultSiteConfig_() {
     productsTitle: "รายการสินค้า",
     bannerParallax: { enabled: true, strength: 0.46, scale: 1.08, start: "bottom" },
     theme: {
-      bg: "#ffffff",
+      // สไตล์หน้าแรก: classic | cinematic | gallery | night (ดู storefront-layouts.html)
+      layoutStyle: "classic", bannerCropBottom: false,
+      tagStyle: "current", saleBadgeStyle: "current",
+      bg: "#121214",
       bgImage: "https://pbs.twimg.com/media/GgbB2mfa8AMKPgh?format=jpg&name=4096x4096", bgImageDriveFileId: "", bgSize: "cover", bgRepeat: "no-repeat", bgPosition: "center", bgAttachment: "fixed",
       brand: { logoSize: 48, gap: 5, nudgeY: -4 },
-      text: "#ffffff",
+      text: "#f4f0ee",
       headerText: "#eedec8",
       headerLinkHover: "#ffffff",
-      headerUnderline: "#ffffff",
+      headerUnderline: "#f2e5cf",
       headerUnderlineH: 1,
-      bannerTitle: "#ffffff",
-      bannerSub: "#b5b5b5",
-      productsTitle: "#faf7eb",
-      cardTitle: "#f7e8cf",
-      cardDesc: "#e8e8e8",
-      price: "#fff8c7",
-      oldPrice: "#c7c7c7",
+      bannerTitle: "#f4f0ee",
+      bannerSub: "#f4f0ee",
+      productsTitle: "#f4f0ee",
+      cardTitle: "#f4f0ee",
+      cardDesc: "#a7a2a3",
+      price: "#f4f0ee",
+      oldPrice: "#777276",
       navBtnBg: "#f2e5cf",
       navBtnText: "#fff0d1",
       navBtnBorder: "#fff2d6",
@@ -850,53 +946,53 @@ function getDefaultSiteConfig_() {
       navBtnHoverBorder: "#ffffff",
       navBtnHoverOpacity: 0.95,
       navBtnHoverBorderW: 1,
-      sidebarBg: "#0c0c0d",
-      sidebarOpacity: 0.95,
+      sidebarBg: "#121214",
+      sidebarOpacity: 1,
       sidebarBlur: 4,
-      sidebarNameColor: "#ffffff",
-      sidebarDescColor: "#a0aec0",
-      sidebarHoverColor: "#f5f5f5",
-      sidebarDividerColor: "#374151",
-      sidebarPillColor: "#e5e7eb",
-      sidebarPillOpacity: 0.85,
-      sidebarPillBg: "#1f2937",
-      sidebarPillBorderColor: "#374151",
+      sidebarNameColor: "#f4f0ee",
+      sidebarDescColor: "#a7a2a3",
+      sidebarHoverColor: "#222226",
+      sidebarDividerColor: "#383438",
+      sidebarPillColor: "#f4f0ee",
+      sidebarPillOpacity: 1,
+      sidebarPillBg: "#222226",
+      sidebarPillBorderColor: "#383438",
       sidebarPillBorderWidth: 0,
-      sidebarPillHoverText: "#000000",
+      sidebarPillHoverText: "#f2e5cf",
       sidebarPillHoverBorder: "#ffffff",
       sidebarPillHoverBorderW: 0,
       sidebarPillHoverOpacity: 1,
-      headerBg: "linear-gradient(to bottom,   rgba(0,0,0,.65) 0%,   rgba(0,0,0,.45) 40%,   rgba(0,0,0,.15) 75%,   rgba(0,0,0,0) 100%)",
-      bannerMask: "linear-gradient(to right, rgba(15, 23, 42, 0.75) 0%, rgba(15, 23, 42, 0.55) 40%, rgba(15, 23, 42, 0.15) 75%, rgba(15, 23, 42, 0) 100%)",
+      headerBg: "#121214",
+      bannerMask: "linear-gradient(to bottom, rgba(0,0,0,.06) 37%, rgba(6,6,8,.16) 56%, rgba(6,6,8,.83) 100%)",
       bannerParallax: { enabled: false, strength: 0.35, scale: 1.08, start: "bottom" },
-      cardBg: "#414348",
-      cardBorder: "#b8b8b8",
-      cardOpacity: 0.3,
+      cardBg: "#1a1a1e",
+      cardBorder: "#383438",
+      cardOpacity: 1,
       cardBorderW: 1,
-      cardHoverBg: "#000000",
-      cardHoverOpacity: 0.3,
-      cardHoverBorder: "#e5e7eb",
+      cardHoverBg: "#222226",
+      cardHoverOpacity: 1,
+      cardHoverBorder: "#777276",
       cardHoverBorderW: 1,
-      accent: "#ffffff",
-      ctaBg: "#111827",
+      accent: "#f2e5cf",
+      ctaBg: "#0f0f11",
       ctaText: "#fbeac6",
       ctaBorder: "#fde5c4",
-      ctaOpacity: 0,
+      ctaOpacity: 0.45,
       ctaBorderW: 1,
-      ctaHoverBg: "#191a1a",
-      ctaHoverText: "#ffffff",
-      ctaHoverBorder: "#ffffff",
-      ctaHoverOpacity: 0.95,
+      ctaHoverBg: "#f2e5cf",
+      ctaHoverText: "#121214",
+      ctaHoverBorder: "#f2e5cf",
+      ctaHoverOpacity: 1,
       ctaHoverBorderW: 1,
-      addBg: "#19191a",
-      addText: "#ffffff",
-      addBorder: "#2f3032",
-      addOpacity: 0.95,
+      addBg: "#1a1a1e",
+      addText: "#f4f0ee",
+      addBorder: "#383438",
+      addOpacity: 0,
       addBorderW: 1,
-      addHoverBg: "#000000",
-      addHoverText: "#fff0d6",
-      addHoverBorder: "#ffecd1",
-      addHoverOpacity: 0,
+      addHoverBg: "#f2e5cf",
+      addHoverText: "#121214",
+      addHoverBorder: "#f2e5cf",
+      addHoverOpacity: 1,
       addHoverBorderW: 1,
       detail: {
         bg: "#ffffff", bgOpacity: 0.95,
@@ -910,47 +1006,48 @@ function getDefaultSiteConfig_() {
           selectedBg: "#111827", selectedBgOpacity: 1, selectedText: "#ffffff", selectedBorder: "#111827", selectedBorderW: 1, selectedOpacity: 1
         },
         qty: {
-          bg: "#1c1e21", bgOpacity: 0.2, text: "#0b0e14", numText: "#111827", border: "#cbd5e1", borderW: 1, opacity: 1,
+          bg: "#ffffff", bgOpacity: 1, text: "#0b0e14", numText: "#111827", border: "#cbd5e1", borderW: 1, opacity: 1,
           hoverBg: "#111827", hoverBgOpacity: 0.1, hoverText: "#111827", hoverBorder: "#94a3b8", hoverBorderW: 1, hoverOpacity: 1
         },
         add: {
-          bg: "#374151", bgOpacity: 1, text: "#ffffff", border: "#374151", borderW: 1, opacity: 1,
+          bg: "#333333", bgOpacity: 1, text: "#ffffff", border: "#374151", borderW: 1, opacity: 1,
           hoverBg: "#000000", hoverBgOpacity: 0, hoverText: "#111827", hoverBorder: "#111827", hoverBorderW: 1, hoverOpacity: 1,
           height: 40, radius: 12
         },
         groupBox: { bg: "#ffffff", bgOpacity: 1, border: "#dedede", label: "#111827" },
         price: { color: "#ef4444" },
         badge: { bg: "#374151", text: "#ffffff" },
-        stock: { text: "#6b7280", dot: "#9ca3af", lowText: "#c2410c", lowDot: "#f97316" }
+        stock: { text: "#6b7280", dot: "#9ca3af", lowText: "#c2410c", lowDot: "#f97316" },
+        checkoutSummary: { bg: "#ffffff", bgOpacity: 1, border: "#dedede" }
       },
-      sortBg: "#2b2b2b",
-      sortOpacity: 0.25,
-      sortText: "#ffffff",
-      sortHoverText: "#ffd780",
+      sortBg: "#1a1a1e",
+      sortOpacity: 1,
+      sortText: "#f4f0ee",
+      sortHoverText: "#f2e5cf",
       sortHoverBg: "rgba(0, 0, 0, 0.06)",
-      sortActiveBg: "#111827",
-      sortActiveText: "#ffffff",
+      sortActiveBg: "#f2e5cf",
+      sortActiveText: "#121214",
       sortPressedBg: "#0f172a",
       sortPressedText: "#ffffff",
       sortFocusRing: "rgba(17, 24, 39, 0.25)",
-      footerBg: "#000000",
-      footerText: "#9aa1ad",
-      footerLink: "#e5e7eb",
-      footerBorder: "#000000",
+      footerBg: "#121214",
+      footerText: "#a7a2a3",
+      footerLink: "#f4f0ee",
+      footerBorder: "#383438",
       promoCard: {
-        badgeBg: "#ffffff",
-        badgeText: "#000000",
+        badgeBg: "#f2e5cf",
+        badgeText: "#121214",
         badgeBorderRadius: "999px",
-        containerBg: "#ffffff",
+        containerBg: "#1a1a1e",
         containerBorder: "#575757",
         containerBorderRadius: "12px",
-        containerText: "#566c8f",
+        containerText: "#f4f0ee",
         containerMutedText: "#94a3b8",
-        saleColor: "#5b83ae",
-        saveColor: "#16a34a",
-        cardCdText: "#ffffff",
-        cardCdBg: "transparent",
-        cardCdIcon: "#ffffff",
+        saleColor: "#f2e5cf",
+        saveColor: "#ef4444",
+        cardCdText: "#f2e5cf",
+        cardCdBg: "#222226",
+        cardCdIcon: "#f2e5cf",
         boxCdText: "#7a7a7a",
         boxCdBg: "transparent",
         boxCdIcon: "#545454",
@@ -1043,6 +1140,9 @@ function buildConfigWithProducts_() {
   try {
     var _pp = readPaymentConfig_();
     cfg.payment = {
+      payment_mode:       normalizePaymentMode_(_pp.payment_mode),
+      custom_qr_drive_id: _pp.custom_qr_drive_id || '',
+      custom_qr_url:      _pp.custom_qr_url      || '',
       promptpay_number: _pp.promptpay_number || '',
       promptpay_name:   _pp.promptpay_name   || '',
       bg_drive_id:      _pp.bg_drive_id      || '',
@@ -1092,10 +1192,11 @@ function publishSiteConfig(token, obj) {
   return writeSiteConfig_(JSON.stringify(merged));
 }
 
-function savePaymentConfigRpc(token, payload) {
-  // Owner-only: the OTP flow (verifyPaymentOtpAndSaveRpc) already passes the owner
-  // token through; any direct caller must satisfy the same trust level. Non-owner
-  // admins cannot redirect PromptPay payments by calling this RPC directly.
+function savePaymentConfig_(token, payload) {
+  // Private (trailing underscore → google.script.run cannot call it). The only
+  // client entry point is verifyPaymentOtpAndSaveRpc, so a stolen owner session
+  // token alone can no longer redirect PromptPay payments without the email OTP.
+  // The owner check stays as defence in depth.
   const sess = requireOwner_(token);
   if (!sess) return { ok: false, error: 'เฉพาะเจ้าของระบบเท่านั้น' };
   try {
@@ -1111,6 +1212,12 @@ function savePaymentConfigRpc(token, payload) {
       if (!ppnR.ok) return { ok:false, error:ppnR.error };
       p.promptpay_name = ppnR.value;
     }
+    if (p.payment_mode !== undefined && PAYMENT_MODES.indexOf(String(p.payment_mode)) < 0) {
+      return { ok:false, error:'รูปแบบการชำระเงินไม่ถูกต้อง' };
+    }
+    if (p.custom_qr_image && ['file','remove'].indexOf(String(p.custom_qr_image.mode)) < 0) {
+      return { ok:false, error:'ข้อมูลรูป QR ไม่ถูกต้อง' };
+    }
     // --- END VALIDATION ---
     const cur = readPaymentConfig_();
     let bgDriveId = cur.bg_drive_id || '';
@@ -1123,7 +1230,26 @@ function savePaymentConfigRpc(token, payload) {
       if (bgDriveId) deleteDriveFileSafe_(bgDriveId);
       bgDriveId = ''; bgUrl = '';
     }
+    const mode = p.payment_mode !== undefined ? String(p.payment_mode) : normalizePaymentMode_(cur.payment_mode);
+    let qrDriveId = cur.custom_qr_drive_id || '';
+    let qrUrl     = cur.custom_qr_url      || '';
+    const wantsQrRemove = !!(p.custom_qr_image && p.custom_qr_image.mode === 'remove');
+    const wantsQrUpload = !!(p.custom_qr_image && p.custom_qr_image.mode === 'file');
+    // ตรวจก่อนแตะ Drive: โหมด QR เองต้องมีรูป QR (ใหม่ หรือของเดิมที่ไม่ได้สั่งลบ)
+    if (mode === 'custom_qr' && !wantsQrUpload && (wantsQrRemove || !(qrDriveId || qrUrl))) {
+      return { ok:false, error:'กรุณาอัปโหลดรูป QR ก่อนบันทึก' };
+    }
+    if (wantsQrUpload) {
+      const newQrId = uploadValidatedImage_(p.custom_qr_image.base64, p.custom_qr_image.filename||'payment-qr.png', p.custom_qr_image.contentType||'image/png', getFolderIdCached_(FOLDER_STORE), true, { maxBytes:2*1024*1024, allowGif:false });
+      if (qrDriveId && qrDriveId !== newQrId) deleteDriveFileSafe_(qrDriveId);
+      qrDriveId = newQrId; qrUrl = publicUrl_(newQrId);
+    } else if (wantsQrRemove) {
+      if (qrDriveId) deleteDriveFileSafe_(qrDriveId);
+      qrDriveId = ''; qrUrl = '';
+    }
     const merged = {
+      payment_mode: mode,
+      custom_qr_drive_id: qrDriveId, custom_qr_url: qrUrl,
       promptpay_number: p.promptpay_number !== undefined ? String(p.promptpay_number||'') : (cur.promptpay_number||''),
       promptpay_name:   p.promptpay_name   !== undefined ? String(p.promptpay_name  ||'') : (cur.promptpay_name  ||''),
       bg_drive_id: bgDriveId, bg_url: bgUrl,
@@ -1134,9 +1260,10 @@ function savePaymentConfigRpc(token, payload) {
     var __pcResult = writePaymentConfig_(merged, sess.email || '');
     if (__pcResult && __pcResult.ok) {
       enqueueLog_('payment.config.update', { category:['configuration'], type:['change'],
-        outcome:'success', route:'payment', rpc:'savePaymentConfigRpc',
+        outcome:'success', route:'payment', rpc:'verifyPaymentOtpAndSaveRpc',
         userId:sess.userId, sessionId:token,
-        meta:{ has_promptpay: !!merged.promptpay_number } }, sess.logCtx);
+        meta:{ has_promptpay: !!merged.promptpay_number, payment_mode: merged.payment_mode,
+               has_custom_qr: !!(merged.custom_qr_drive_id || merged.custom_qr_url) } }, sess.logCtx);
     }
     return __pcResult;
   } catch(err) { return { ok:false, error:String(err) }; }
@@ -1472,7 +1599,9 @@ function paymentOtpPayloadHash_(payload) {
     qr_x: Math.round(Number(p.qr_x || 0) * 10) / 10,
     qr_y: Math.round(Number(p.qr_y || 0) * 10) / 10,
     qr_size: Number(p.qr_size || 0),
-    bg_mode: String(bg.mode || '')
+    bg_mode: String(bg.mode || ''),
+    payment_mode: String(p.payment_mode || ''),
+    custom_qr_mode: String((p.custom_qr_image || {}).mode || '')
   };
   return otpPayloadHash_(stable);
 }
@@ -1516,7 +1645,7 @@ function verifyPaymentOtpAndSaveRpc(token, otp, payload) {
       return null;
     });
     if (!otpResult.ok) return { ok:false, error:otpResult.error };
-    return savePaymentConfigRpc(token, payload);
+    return savePaymentConfig_(token, payload);
   } catch(err) { return { ok:false, error:String(err) }; }
 }
 
@@ -1550,8 +1679,8 @@ function productListRpc(tokenOrOpts, optsArg){
 
   if(sort==='name-asc')       items.sort((a,b)=>String(a.title).localeCompare(String(b.title)));
   else if(sort==='name-desc') items.sort((a,b)=>String(b.title).localeCompare(String(a.title)));
-  else if(sort==='price-asc') items.sort((a,b)=>Number(a.price)-Number(b.price));
-  else if(sort==='price-desc')items.sort((a,b)=>Number(b.price)-Number(a.price));
+  else if(sort==='price-asc') items.sort((a,b)=>_productSortPrice_(a)-_productSortPrice_(b));
+  else if(sort==='price-desc')items.sort((a,b)=>_productSortPrice_(b)-_productSortPrice_(a));
   else                        items = items.slice().reverse(); // "ล่าสุด"
 
   const off = Number(opts.offset||0);
@@ -1604,10 +1733,25 @@ function productCreateRpc(token, payload){
     if (!variantsR.ok) return { ok:false, error:variantsR.error };
     p.variants = variantsR.value;
     if (p.variants.length) {
-      var derivedPrice = deriveVariantProductPrice_(p.variants, p.price);
-      if (derivedPrice === null) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
-      p.price = derivedPrice;
+      var createSkusR = buildVariantSkusForSave_(p.variants, p.variant_skus, null);
+      if (!createSkusR.ok) return { ok:false, error:createSkusR.error };
+      p.variant_skus = createSkusR.value;
+      if (hasVariantSetGroup_(p.variants)) {
+        var derivedPrice = deriveVariantProductPrice_(p.variants, p.price, p.variant_skus);
+        if (derivedPrice === null) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
+        p.price = derivedPrice;
+      } else {
+        // All groups add on top of product.price, which therefore stays the base.
+        var createBaseR = validateVariantBasePrice_(p.variants, p.price);
+        if (!createBaseR.ok) return { ok:false, error:createBaseR.error };
+        p.price = Number(p.price);
+      }
+      p.variants = stripVariantOptionStock_(p.variants);
+    } else {
+      p.variant_skus = null;
     }
+  } else {
+    p.variant_skus = null;
   }
   if (Array.isArray(p.extra_images)) {
     for (var ei=0; ei<p.extra_images.length; ei++) {
@@ -1655,6 +1799,7 @@ function productCreateRpc(token, payload){
     title:p.title, desc:p.desc, price:p.price,
     badge:p.badge, image_drive_file_id:driveId, image_url:url,
     variants:varResult.variants, extra_images:extraResult.images,
+    variant_skus:p.variant_skus,
     weight_grams:p.weight_grams, allowed_shipping_ids:p.allowed_shipping_ids,
     stock: _createStock,
     sale_mode: saleMode,
@@ -1676,7 +1821,7 @@ function productUpdateRpc(token, id, patch){
   const rowNo = sheetRowOfId_(id);
   if (rowNo < 0) return { ok:false, error:'not found' };
 
-  const v = sh.getRange(rowNo,1,1,20).getValues()[0];
+  const v = sh.getRange(rowNo,1,1,PROD_COL_VARIANT_SKUS).getValues()[0];
   var existingMode = String(v[19]||'').trim().toLowerCase();
   if (existingMode !== 'disabled' && existingMode !== 'always' && existingMode !== 'scheduled') {
     existingMode = _computeSaleModeFromLegacy_(v[9], v[15], v[16], v[17]);
@@ -1692,7 +1837,8 @@ function productUpdateRpc(token, id, patch){
     stock:(function(){ var s=Number(v[14]); return isNaN(s) ? -1 : s; })(),
     sale_starts_at: String(v[16]||''),
     sale_ends_at: String(v[17]||''),
-    sale_mode: existingMode
+    sale_mode: existingMode,
+    variant_skus: _parseVariantSkusCell_(v[PROD_COL_VARIANT_SKUS - 1])
   };
 
   // --- INPUT VALIDATION ---
@@ -1732,20 +1878,40 @@ function productUpdateRpc(token, id, patch){
     }
   }
 
-  // Keep product.price authoritative for variant products without changing the
-  // RPC payload shape. Recompute when variants are submitted, or when a caller
-  // tries to patch only the root price of an existing variant product.
-  var variantsForDerivedPrice = Array.isArray(patch.variants) ? patch.variants : rec.variants;
-  if (Array.isArray(variantsForDerivedPrice) && variantsForDerivedPrice.length &&
-      (patch.variants !== undefined || patch.price !== undefined)) {
-    var derivedPrice = deriveVariantProductPrice_(variantsForDerivedPrice, rec.price);
-    if (derivedPrice === null) {
-      if (patch.variants !== undefined) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
-      // Do not let a price-only patch corrupt a legacy variant record that cannot
-      // be derived. Preserve its current root price until its variants are edited.
-      delete patch.price;
+  // SKUs to persist: recomputed whenever variants or variant_skus are patched.
+  var groupsAfter = Array.isArray(patch.variants) ? patch.variants : (rec.variants || []);
+  var skusAfter = rec.variant_skus;
+  var skusPatched = false;
+  if (Array.isArray(patch.variants) || patch.variant_skus !== undefined) {
+    skusPatched = true;
+    if (groupsAfter.length) {
+      var updSkusR = buildVariantSkusForSave_(groupsAfter, patch.variant_skus, rec.variant_skus);
+      if (!updSkusR.ok) return { ok:false, error:updSkusR.error };
+      skusAfter = updSkusR.value;
     } else {
-      patch.price = derivedPrice;
+      skusAfter = null;
+    }
+  }
+
+  // Keep product.price authoritative for variant products without changing the
+  // RPC payload shape. With a 'set' group it is the cheapest combination; with
+  // only 'add' groups it is the base price the add-ons build on.
+  if (groupsAfter.length && (skusPatched || patch.price !== undefined)) {
+    if (hasVariantSetGroup_(groupsAfter)) {
+      var derivedPrice = deriveVariantProductPrice_(groupsAfter, rec.price, skusAfter);
+      if (derivedPrice === null) {
+        if (patch.variants !== undefined) return { ok:false, error:'ไม่สามารถคำนวณราคาสินค้าจาก Variant ได้' };
+        // Do not let a price-only patch corrupt a legacy variant record that cannot
+        // be derived. Preserve its current root price until its variants are edited.
+        delete patch.price;
+      } else {
+        patch.price = derivedPrice;
+      }
+    } else {
+      var basePriceIn = patch.price !== undefined ? patch.price : rec.price;
+      var updBaseR = validateVariantBasePrice_(groupsAfter, basePriceIn);
+      if (!updBaseR.ok) return { ok:false, error:updBaseR.error };
+      patch.price = Number(basePriceIn);
     }
   }
   // --- END VALIDATION ---
@@ -1789,6 +1955,10 @@ function productUpdateRpc(token, id, patch){
     var varResult=processVariants_(patch.variants, rec.variants);
     rec.variants=varResult.variants;
     varResult.toDelete.forEach(function(fid){ deleteDriveFileSafe_(fid); });
+  }
+  if (skusPatched) {
+    rec.variant_skus = skusAfter;
+    if (skusAfter) rec.variants = stripVariantOptionStock_(rec.variants);
   }
   if (patch.extra_images !== undefined) {
     var extraResult=processExtraImages_(patch.extra_images, rec.extra_images);
@@ -1847,6 +2017,10 @@ function productUpdateRpc(token, id, patch){
     legacyNoEndDate ? 'TRUE' : 'FALSE',
     rec.sale_mode
   ]]);
+  if (skusPatched) {
+    sh.getRange(rowNo, PROD_COL_VARIANT_SKUS).setValue(
+      (rec.variant_skus && (rec.variants || []).length) ? JSON.stringify(rec.variant_skus) : '');
+  }
 
   rebuildSnap_();
   // คืน record ที่อัปเดตแล้วจาก snapshot ที่ rebuild เสร็จ
@@ -1920,7 +2094,8 @@ function processVariants_(newVariants, oldVariants){
   var toDelete=[];
   var variants=(newVariants||[]).map(function(g){
     var opts=(g.options||[]).map(function(opt){
-      var o={label:opt.label, price:Number(opt.price||0), weight_grams:Number(opt.weight_grams||0), stock:(opt.stock !== undefined ? Number(opt.stock) : -1)};
+      // Stock is not stored on options: SKU products keep it in variant_skus_json.
+      var o={label:opt.label, price:Number(opt.price||0), weight_grams:Number(opt.weight_grams||0)};
       if(g.type==='image'){
         if(opt.imageUpload && opt.imageUpload.base64){
           var fid=uploadValidatedImage_(opt.imageUpload.base64, opt.imageUpload.filename, opt.imageUpload.contentType, getFolderIdCached_(FOLDER_PRODUCT), true, { maxBytes:5*1024*1024, allowGif:false });
@@ -1934,7 +2109,9 @@ function processVariants_(newVariants, oldVariants){
       }
       return o;
     });
-    return {name:g.name, type:g.type, options:opts};
+    var group={name:g.name, type:g.type, options:opts};
+    if (g.price_mode === 'set' || g.price_mode === 'add') group.price_mode = g.price_mode;
+    return group;
   });
   return {variants:variants, toDelete:toDelete};
 }
@@ -1992,9 +2169,48 @@ function getStockSummaryRpc(token) {
           name: g.name,
           options: (g.options||[]).map(function(o) { return { label: o.label, stock: (o.stock !== undefined ? o.stock : -1) }; })
         };
-      })
+      }),
+      variant_skus_source: p.variant_skus_source || '',
+      skus: buildStockSummarySkus_(p)
     };
   })};
+}
+
+// One row per combination for the stock editor. Legacy products (no SKUs yet)
+// get rows derived from their option stock; saving them migrates to SKUs.
+function buildStockSummarySkus_(product) {
+  var groups = (product && product.variants) || [];
+  if (!groups.length) return [];
+  var legacy = !product.variant_skus;
+  var derived = legacy ? deriveLegacyVariantSkus_(product) : null;
+  var skus = legacy ? derived.skus : product.variant_skus;
+  return enumerateVariantSelections_(groups).map(function(sel){
+    var key = buildVariantKey_(sel);
+    var e = skus[key];
+    return {
+      key: key,
+      label: groups.map(function(g){ return sel[String(g.name || '')]; }).join(' / '),
+      stock: e ? _variantStockNumber_(e.stock, 0) : 0,
+      needs_review: !!(legacy && derived.needs_review)
+    };
+  });
+}
+
+// New SKU map after applying { variant_key: stockInput } to a product (unknown keys
+// ignored). Legacy products start from their derived per-combination stock.
+// Inputs must already be validated with _normStockValue_.
+function applySkuStockUpdates_(product, skuStocks) {
+  var base = product.variant_skus || deriveLegacyVariantSkus_(product).skus;
+  var out = {};
+  enumerateVariantSelections_(product.variants || []).forEach(function(sel){
+    var key = buildVariantKey_(sel);
+    var entry = Object.assign({ stock: 0 }, base[key] || {});
+    if (skuStocks && Object.prototype.hasOwnProperty.call(skuStocks, key)) {
+      entry.stock = _normStockValue_(skuStocks[key]);
+    }
+    out[key] = entry;
+  });
+  return out;
 }
 
 // Normalize a stock input: ''/null = unlimited (-1); otherwise a whole number ≥ -1.
@@ -2021,6 +2237,13 @@ function updateStockRpc(token, updates) {
           return { ok:false, error:'จำนวนสต็อกตัวเลือกไม่ถูกต้อง (ต้องเป็นจำนวนเต็ม ≥ 0 หรือเว้นว่าง)' };
       }
     }
+    if (uu.skuStocks !== undefined) {
+      if (!_isPlainObject_(uu.skuStocks)) return { ok:false, error:'skuStocks ต้องเป็น object' };
+      for (var sk in uu.skuStocks) {
+        if (uu.skuStocks.hasOwnProperty(sk) && _normStockValue_(uu.skuStocks[sk]) === null)
+          return { ok:false, error:'จำนวนสต็อกของบางแบบไม่ถูกต้อง จำนวนสต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
+      }
+    }
   }
   // Same lock as submitOrderRpc's commit phase — without it an admin stock save
   // racing an order commit is last-write-wins (oversell / phantom restock).
@@ -2035,14 +2258,37 @@ function updateStockRpc(token, updates) {
     var rowIdx = allIds.indexOf(String(u.productId));
     if (rowIdx < 0) return;
     var rowNo = rowIdx + 2;
-    var row = sh.getRange(rowNo,1,1,15).getValues()[0];
+    var row = sh.getRange(rowNo,1,1,PROD_COL_VARIANT_SKUS).getValues()[0];
     // Update product-level stock
     if (u.stock !== undefined) {
       sh.getRange(rowNo, 15).setValue(_normStockValue_(u.stock));
     }
+    var variants = (function(){ try{ return JSON.parse(String(row[10]||'[]')); }catch(_){ return []; } })();
+    var rowSkus = _parseVariantSkusCell_(row[PROD_COL_VARIANT_SKUS - 1]);
+    // Per-combination stock (current stock editor). A legacy product is migrated
+    // here: every combination is written, starting from its derived legacy stock.
+    if (u.skuStocks && variants.length) {
+      var nextSkus = applySkuStockUpdates_(
+        { stock: Number(row[14]), variants: variants, variant_skus: rowSkus }, u.skuStocks);
+      sh.getRange(rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(nextSkus));
+      if (!rowSkus) sh.getRange(rowNo, 11).setValue(JSON.stringify(stripVariantOptionStock_(variants)));
+      return;
+    }
+    // Legacy label-keyed option stock: only unambiguous for single-group SKU products.
+    if (u.variantStocks && typeof u.variantStocks === 'object' && rowSkus) {
+      if (variants.length === 1) {
+        var bySku = {};
+        Object.keys(u.variantStocks).forEach(function(label){
+          var sel = {}; sel[String(variants[0].name || '')] = label;
+          bySku[buildVariantKey_(sel)] = u.variantStocks[label];
+        });
+        sh.getRange(rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(applySkuStockUpdates_(
+          { variants: variants, variant_skus: rowSkus }, bySku)));
+      }
+      return;
+    }
     // Update variant option stocks
     if (u.variantStocks && typeof u.variantStocks === 'object') {
-      var variants = (function(){ try{ return JSON.parse(String(row[10]||'[]')); }catch(_){ return []; } })();
       var changed = false;
       variants.forEach(function(g) {
         (g.options||[]).forEach(function(o) {
@@ -2148,7 +2394,15 @@ function sheetStore_() {
 }
 
 /* ---------- Payment config sheet (single row, columnar) ---------- */
-const PAYMENT_HEADERS = ['id','promptpay_number','promptpay_name','bg_drive_id','bg_url','qr_x','qr_y','qr_size','updated_at','updated_by'];
+const PAYMENT_HEADERS = ['id','promptpay_number','promptpay_name','bg_drive_id','bg_url','qr_x','qr_y','qr_size','updated_at','updated_by','payment_mode','custom_qr_drive_id','custom_qr_url'];
+// payment_mode: 'promptpay' (default: QR สร้างจากเบอร์พร้อมยอดของแต่ละ order) |
+//               'custom_qr' (รูป QR ที่ร้านอัปโหลดเอง ระบบใส่ยอดเงินให้อัตโนมัติไม่ได้)
+const PAYMENT_MODES = ['promptpay', 'custom_qr'];
+
+function normalizePaymentMode_(v) {
+  var m = String(v || '').trim();
+  return PAYMENT_MODES.indexOf(m) >= 0 ? m : 'promptpay';
+}
 
 function sheetPayment_() {
   const ss = ss_();
@@ -2156,15 +2410,25 @@ function sheetPayment_() {
   if (sh.getLastRow() === 0) {
     sh.appendRow(PAYMENT_HEADERS);
     sh.getRange(1, 1, 1, PAYMENT_HEADERS.length).setFontWeight('bold');
+  } else {
+    // Sheet เก่าสร้างก่อนมีคอลัมน์ payment_mode/custom_qr_* จึงเติม header ที่ขาดต่อท้าย
+    const lastCol = sh.getLastColumn();
+    if (lastCol < PAYMENT_HEADERS.length) {
+      const missing = PAYMENT_HEADERS.slice(lastCol);
+      sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
+    }
   }
   if (sh.getLastRow() < 2) {
-    sh.appendRow([PAYMENT_ROW_ID, '', '', '', '', 50, 50, 25, '', '']);
+    sh.appendRow([PAYMENT_ROW_ID, '', '', '', '', 50, 50, 25, '', '', 'promptpay', '', '']);
   }
   return sh;
 }
 
 function _paymentRowToObj_(row) {
   return {
+    payment_mode:       normalizePaymentMode_(row[10]),
+    custom_qr_drive_id: String(row[11] || ''),
+    custom_qr_url:      String(row[12] || ''),
     promptpay_number: String(row[1] || ''),
     promptpay_name:   String(row[2] || ''),
     bg_drive_id:      String(row[3] || ''),
@@ -2180,7 +2444,16 @@ function _paymentRowToObj_(row) {
 function readPaymentConfig_() {
   const cache = CacheService.getScriptCache();
   const cached = cache.get(CACHE_PAYMENT_CFG);
-  if (cached) { try { return JSON.parse(cached); } catch(_) {} }
+  if (cached) {
+    try {
+      const c = JSON.parse(cached);
+      // cache entry เขียนก่อนมีคอลัมน์โหมด จึงเติมค่าเริ่มต้นให้ครบ
+      c.payment_mode = normalizePaymentMode_(c.payment_mode);
+      c.custom_qr_drive_id = c.custom_qr_drive_id || '';
+      c.custom_qr_url = c.custom_qr_url || '';
+      return c;
+    } catch(_) {}
+  }
   const sh = sheetPayment_();
   const row = sh.getRange(2, 1, 1, PAYMENT_HEADERS.length).getValues()[0];
   const obj = _paymentRowToObj_(row);
@@ -2201,7 +2474,10 @@ function writePaymentConfig_(obj, actorEmail) {
     (obj.qr_y    !== undefined && obj.qr_y    !== '') ? Number(obj.qr_y)    : 50,
     (obj.qr_size !== undefined && obj.qr_size !== '') ? Number(obj.qr_size) : 25,
     now,
-    String(actorEmail || '')
+    String(actorEmail || ''),
+    normalizePaymentMode_(obj.payment_mode),
+    String(obj.custom_qr_drive_id || ''),
+    String(obj.custom_qr_url || '')
   ];
   // promptpay_number ต้องเก็บเป็นข้อความ (plain text) ไม่งั้น Sheets จะแปลงเลขที่ขึ้นต้น
   sh.getRange(2, 2).setNumberFormat('@');
@@ -2472,6 +2748,72 @@ function uploadValidatedImage_(base64, filename, contentType, folderId, makePubl
 // Scopes: 'read_full', 'read_status', 'upload_slip', 'read_slip', 'tracking'
 // Returns { ok:true, sh, rowNo, row, record, tokenStr }
 //      or { ok:false, error:string, code:string }
+/* ---------- Order token lookup index ----------
+ * The token cell is encrypted with a random IV, so it cannot be searched
+ * directly; scanning meant decrypting every row on every request (a cheap
+ * CPU/quota DoS with random tokens). `token_lookup` stores SHA-256(token):
+ * deterministic, so Sheets' TextFinder finds the row in one call, and safe to
+ * store in clear because the token is 256 random bits (not reversible or
+ * guessable). It needs no key, so key rotation leaves it valid. */
+function orderTokenLookupHash_(token) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token || ''), Utilities.Charset.UTF_8);
+  return bytes.map(function(b){ return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+// 0-based data-row index of the order holding `tokenStr`, or -1.
+function _findOrderRowIdxByToken_(sh, lastRow, tokenStr) {
+  var tokenColIdx  = ORDER_COLS.indexOf('token') + 1;
+  var lookupColIdx = ORDER_COLS.indexOf('token_lookup') + 1;
+  var numRows = lastRow - 1;
+  if (numRows < 1) return -1;
+  var hasLookupCol = sh.getLastColumn() >= lookupColIdx;
+  var hash = orderTokenLookupHash_(tokenStr);
+  if (hasLookupCol) {
+    var cell = sh.getRange(2, lookupColIdx, numRows, 1)
+      .createTextFinder(hash).matchEntireCell(true).findNext();
+    if (cell) {
+      // Confirm against the encrypted token (one decrypt) — never trust the index alone.
+      var rowNo = cell.getRow();
+      if (decryptOrderTokenCell_(String(sh.getRange(rowNo, tokenColIdx).getValue() || '')) === tokenStr) return rowNo - 2;
+    }
+  }
+  // Fallback for orders created before the index existed: decrypt only rows
+  // whose token_lookup is still empty, and backfill the hit so it is O(1) next time.
+  var tokens  = sh.getRange(2, tokenColIdx, numRows, 1).getValues();
+  var lookups = hasLookupCol ? sh.getRange(2, lookupColIdx, numRows, 1).getValues() : null;
+  for (var i = 0; i < tokens.length; i++) {
+    if (lookups && String(lookups[i][0] || '')) continue;
+    if (decryptOrderTokenCell_(String(tokens[i][0] || '')) === tokenStr) {
+      if (hasLookupCol) { try { sh.getRange(i + 2, lookupColIdx).setValue(hash); } catch(_) {} }
+      return i;
+    }
+  }
+  return -1;
+}
+
+// One-off migration — run from the Apps Script editor after deploying.
+// Fills token_lookup for every existing order (batched writes). Safe to re-run.
+function migrateOrderTokenLookup_() {
+  var sh = sheetOrders_();   // also appends the token_lookup header if missing
+  var n = sh.getLastRow();
+  if (n < 2) return { ok:true, filled:0 };
+  var tokenColIdx  = ORDER_COLS.indexOf('token') + 1;
+  var lookupColIdx = ORDER_COLS.indexOf('token_lookup') + 1;
+  var tokens  = sh.getRange(2, tokenColIdx, n - 1, 1).getValues();
+  var lookups = sh.getRange(2, lookupColIdx, n - 1, 1).getValues();
+  var filled = 0;
+  for (var i = 0; i < tokens.length; i++) {
+    if (String(lookups[i][0] || '')) continue;
+    var plain = decryptOrderTokenCell_(String(tokens[i][0] || ''));
+    if (!plain || plain.indexOf('enc:') === 0) continue; // empty or undecryptable
+    lookups[i][0] = orderTokenLookupHash_(plain);
+    filled++;
+  }
+  if (filled) sh.getRange(2, lookupColIdx, n - 1, 1).setValues(lookups);
+  Logger.log('[MIGRATE] token_lookup filled: ' + filled);
+  return { ok:true, filled:filled };
+}
+
 function validateOrderToken_(rawToken, opts) {
   var o     = opts || {};
   var scope = String(o.scope || 'read_full');
@@ -2491,16 +2833,7 @@ function validateOrderToken_(rawToken, opts) {
   if (n < 2) { recordFailedAttempt_(rateKey, maxRate, rateWin); return { ok:false, error:'ไม่พบคำสั่งซื้อ', code:'NOT_FOUND' }; }
   var tokenColIdx = ORDER_COLS.indexOf('token') + 1;
   if (sh.getLastColumn() < tokenColIdx) { recordFailedAttempt_(rateKey, maxRate, rateWin); return { ok:false, error:'ไม่พบคำสั่งซื้อ', code:'NOT_FOUND' }; }
-  var tokens = sh.getRange(2, tokenColIdx, n - 1, 1).getValues()
-                 .map(function(r){ return String(r[0] || ''); });
-  var idx = -1;
-  for (var tiEnc = 0; tiEnc < tokens.length; tiEnc++) {
-    var storedToken = decryptOrderTokenCell_(tokens[tiEnc]);
-    if (storedToken === tokenStr) {
-      idx = tiEnc;
-      break;
-    }
-  }
+  var idx = _findOrderRowIdxByToken_(sh, n, tokenStr);
   // Only count failed lookups toward rate limit (brute-force protection, not legitimate reads)
   if (idx < 0) { recordFailedAttempt_(rateKey, maxRate, rateWin); return { ok:false, error:'ไม่พบคำสั่งซื้อ', code:'NOT_FOUND' }; }
 
@@ -2526,6 +2859,9 @@ function validateOrderToken_(rawToken, opts) {
     // or has an unapproved slip. Block approved/shipped/delivered/cancelled and any
     // unknown status so a leaked token cannot move a downstream order back to 'paid'.
     if (status !== 'unpaid' && status !== 'paid') {
+      if (_isAutoCancelledOrder_(record)) {
+        return { ok:false, error:'คำสั่งซื้อหมดเวลาชำระเงินแล้ว กรุณาติดต่อร้านค้า', code:'ORDER_EXPIRED' };
+      }
       return { ok:false, error:'ไม่สามารถอัปโหลดสลิปได้ เนื่องจากคำสั่งซื้อนี้ถูกดำเนินการแล้ว', code:'STATUS_LOCKED' };
     }
   } else if (scope === 'read_slip') {
@@ -2654,7 +2990,10 @@ function stripControlChars_(value) {
  * Returns Thai error string if value contains HTML-like tags; null if clean.
  */
 function rejectHtmlTags_(value, fieldName) {
-  if (/<[a-zA-Z\/!][^>]*>/.test(String(value))) {
+  // No closing '>' required: browsers close an unterminated tag with the next
+  // '>' in the surrounding markup, so '<img src=x onerror=…' alone is enough to
+  // inject. Plain-text '<' (e.g. "ราคา < 100", "a<3") stays allowed.
+  if (/<[a-zA-Z\/!?]/.test(String(value))) {
     return (fieldName || 'ฟิลด์') + ': ไม่อนุญาตให้ใช้ HTML tags';
   }
   return null;
@@ -2819,56 +3158,257 @@ function normalizeEnum_(value, allowed, fieldName) {
   return { ok:true, value: s };
 }
 
-/* ---------- Variant validation and derived pricing ---------- */
-function deriveVariantProductPrice_(variants, basePrice) {
-  if (!Array.isArray(variants) || !variants.length) return null;
-  var rootPrice = Number(basePrice || 0);
-  var effectiveMin = isFinite(rootPrice) ? rootPrice : 0;
+/* ---------- Variant pricing / SKU core ----------
+ * Pure functions (no GAS services) shared by checkout, previews, snapshot,
+ * stock commit/restore and admin validation. The storefront (index.html,
+ * edit-store.html) and admin pages (product.html, promotion.html) carry JS
+ * mirrors of computeVariantUnitPrice_/resolveVariantSku_; QA/unit asserts parity.
+ *
+ * Group pricing (`price_mode`):
+ *   'set' — option.price is the full unit price (legacy groups have no
+ *           price_mode and behave as 'set'; the LAST selected set group wins,
+ *           which preserves pre-price_mode pricing exactly).
+ *   'add' — option.price is added on top of the base (may be 0).
+ *   unit price = sku.price override (if > 0)
+ *              || (last selected 'set' option price, else product.price) + Σ 'add' option prices
+ *
+ * Stock / weight per combination (`variant_skus`, keyed by buildVariantKey_):
+ *   products saved with variant_skus → stock/weight come from the combination's SKU
+ *   (a combination missing from the map has stock 0 — fail closed);
+ *   legacy products without variant_skus → last selected option carrying `stock`
+ *   (pre-SKU behavior), else product.stock.
+ */
+var MAX_VARIANT_COMBOS = 300;
+var PROD_COL_VARIANT_SKUS = 21; // 1-based sheet column of variant_skus_json
 
-  // Pricing throughout checkout/promotions is last-group-wins. An absolute
-  // option price replaces the prior group price; legacy delta prices are based
-  // on the product root price. Tracking the minimum per group yields the minimum
-  // purchasable combination without building a potentially huge cartesian set.
-  for (var gi=0; gi<variants.length; gi++) {
-    var options = variants[gi] && Array.isArray(variants[gi].options) ? variants[gi].options : [];
-    if (!options.length) return null;
-    var groupMin = Infinity;
-    for (var oi=0; oi<options.length; oi++) {
-      var opt = options[oi] || {};
-      var price;
-      if (opt.price !== undefined && opt.price !== null && String(opt.price).trim() !== '') {
-        price = Number(opt.price);
-      } else if (opt.delta !== undefined && opt.delta !== null && String(opt.delta).trim() !== '') {
-        price = rootPrice + Number(opt.delta);
-      } else {
-        price = effectiveMin;
-      }
-      if (!isFinite(price) || price <= 0) return null;
-      if (price < groupMin) groupMin = price;
-    }
-    effectiveMin = groupMin;
+function variantGroupPriceMode_(group) {
+  return group && group.price_mode === 'add' ? 'add' : 'set';
+}
+
+function _variantHasValue_(v) {
+  return v !== undefined && v !== null && String(v).trim() !== '';
+}
+
+function _variantFindOption_(group, label) {
+  var options = group && Array.isArray(group.options) ? group.options : [];
+  for (var i = 0; i < options.length; i++) {
+    if (options[i] && options[i].label === label) return { option: options[i], index: i };
   }
-  return isFinite(effectiveMin) && effectiveMin > 0 ? effectiveMin : null;
+  return null;
+}
+
+function _variantSkuMap_(product) {
+  var skus = product && product.variant_skus;
+  if (!skus || typeof skus !== 'object' || Array.isArray(skus)) return null;
+  return Object.keys(skus).length ? skus : null;
+}
+
+function _variantStockNumber_(v, fallback) {
+  if (v === undefined || v === null || v === '') return fallback;
+  var n = Number(v);
+  return isFinite(n) ? n : fallback;
+}
+
+// Every full selection (cartesian product of group options) in group order.
+function enumerateVariantSelections_(groups) {
+  var list = Array.isArray(groups) ? groups : [];
+  if (!list.length) return [];
+  var combos = [{}];
+  for (var gi = 0; gi < list.length; gi++) {
+    var g = list[gi] || {};
+    var name = String(g.name || '');
+    var options = Array.isArray(g.options) ? g.options : [];
+    var next = [];
+    for (var c = 0; c < combos.length; c++) {
+      for (var oi = 0; oi < options.length; oi++) {
+        var copy = {};
+        for (var k in combos[c]) if (Object.prototype.hasOwnProperty.call(combos[c], k)) copy[k] = combos[c][k];
+        copy[name] = String((options[oi] || {}).label || '');
+        next.push(copy);
+      }
+    }
+    combos = next;
+  }
+  return combos;
+}
+
+function countVariantCombos_(groups) {
+  var list = Array.isArray(groups) ? groups : [];
+  if (!list.length) return 0;
+  var n = 1;
+  for (var i = 0; i < list.length; i++) {
+    n *= (list[i] && Array.isArray(list[i].options)) ? list[i].options.length : 0;
+  }
+  return n;
+}
+
+function computeVariantUnitPrice_(product, selected) {
+  var p = product || {};
+  var groups = Array.isArray(p.variants) ? p.variants : [];
+  var sel = selected || {};
+  var root = Number(p.price || 0);
+  if (!isFinite(root)) root = 0;
+  var base = root;
+  var addSum = 0;
+  var canon = {};
+  var complete = groups.length > 0;
+  for (var gi = 0; gi < groups.length; gi++) {
+    var g = groups[gi] || {};
+    var name = String(g.name || '');
+    var chosen = sel[name];
+    var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption_(g, chosen);
+    if (!found) { complete = false; continue; }
+    var opt = found.option;
+    canon[name] = opt.label;
+    if (variantGroupPriceMode_(g) === 'add') {
+      var add = Number(opt.price);
+      if (isFinite(add)) addSum += add;
+    } else if (_variantHasValue_(opt.price)) {
+      base = Number(opt.price);
+    } else if (_variantHasValue_(opt.delta)) {
+      base = root + Number(opt.delta);
+    }
+  }
+  var skus = _variantSkuMap_(p);
+  if (skus && complete) {
+    var sku = skus[buildVariantKey_(canon)];
+    if (sku && _variantHasValue_(sku.price) && Number(sku.price) > 0) return Number(sku.price);
+  }
+  return base + addSum;
+}
+
+// Which stock/weight a selection draws from. A partial selection (storefront
+// display only) aggregates every SKU consistent with it.
+function resolveVariantSku_(product, selected) {
+  var p = product || {};
+  var groups = Array.isArray(p.variants) ? p.variants : [];
+  var sel = selected || {};
+  var prodStock = _variantStockNumber_(p.stock, -1);
+  var prodWeight = Number(p.weight_grams || 0) || 0;
+  if (!groups.length) {
+    return { variant_key:'', complete:true, stock:prodStock, stock_source:'product', gIdx:-1, oIdx:-1, weight_grams:prodWeight };
+  }
+  var canon = {};
+  var complete = true;
+  var legacyStock = prodStock, legacyG = -1, legacyO = -1;
+  var optWeight = null;
+  for (var gi = 0; gi < groups.length; gi++) {
+    var g = groups[gi] || {};
+    var name = String(g.name || '');
+    var chosen = sel[name];
+    var found = (chosen === undefined || chosen === null || chosen === '') ? null : _variantFindOption_(g, chosen);
+    if (!found) { complete = false; continue; }
+    var opt = found.option;
+    canon[name] = opt.label;
+    if (opt.stock !== undefined && opt.stock !== null && opt.stock !== '') {
+      legacyStock = _variantStockNumber_(opt.stock, -1);
+      legacyG = gi; legacyO = found.index;
+    }
+    if (Number(opt.weight_grams) > 0) optWeight = Number(opt.weight_grams);
+  }
+  var fallbackWeight = optWeight !== null ? optWeight : prodWeight;
+  var key = complete ? buildVariantKey_(canon) : '';
+  var skus = _variantSkuMap_(p);
+  if (skus) {
+    if (complete) {
+      var sku = Object.prototype.hasOwnProperty.call(skus, key) ? skus[key] : null;
+      return {
+        variant_key:key, complete:true,
+        stock: sku ? _variantStockNumber_(sku.stock, 0) : 0,
+        stock_source:'sku', gIdx:-1, oIdx:-1,
+        weight_grams: (sku && Number(sku.weight_grams) > 0) ? Number(sku.weight_grams) : fallbackWeight
+      };
+    }
+    var all = enumerateVariantSelections_(groups);
+    var total = 0, unlimited = false;
+    for (var ai = 0; ai < all.length; ai++) {
+      var match = true;
+      for (var cn in canon) {
+        if (Object.prototype.hasOwnProperty.call(canon, cn) && all[ai][cn] !== canon[cn]) { match = false; break; }
+      }
+      if (!match) continue;
+      var e = skus[buildVariantKey_(all[ai])];
+      var s = e ? _variantStockNumber_(e.stock, 0) : 0;
+      if (s === -1) unlimited = true; else total += Math.max(0, s);
+    }
+    return { variant_key:'', complete:false, stock: unlimited ? -1 : total, stock_source:'sku', gIdx:-1, oIdx:-1, weight_grams:fallbackWeight };
+  }
+  return {
+    variant_key:key, complete:complete, stock:legacyStock,
+    stock_source: legacyG >= 0 ? 'legacy_option' : 'product',
+    gIdx:legacyG, oIdx:legacyO, weight_grams:fallbackWeight
+  };
+}
+
+// Lowest purchasable unit price over every combination (null if any is ≤ 0).
+function deriveVariantProductPrice_(variants, basePrice, skus) {
+  if (!Array.isArray(variants) || !variants.length) return null;
+  for (var gi = 0; gi < variants.length; gi++) {
+    if (!variants[gi] || !Array.isArray(variants[gi].options) || !variants[gi].options.length) return null;
+  }
+  var product = { price: basePrice, variants: variants, variant_skus: skus || null };
+  var sels = enumerateVariantSelections_(variants);
+  var min = Infinity;
+  for (var i = 0; i < sels.length; i++) {
+    var price = computeVariantUnitPrice_(product, sels[i]);
+    if (!isFinite(price) || price <= 0) return null;
+    if (price < min) min = price;
+  }
+  return isFinite(min) && min > 0 ? min : null;
+}
+
+function hasVariantSetGroup_(groups) {
+  var list = Array.isArray(groups) ? groups : [];
+  for (var i = 0; i < list.length; i++) {
+    if (variantGroupPriceMode_(list[i]) === 'set') return true;
+  }
+  return false;
+}
+
+// Products whose groups are all 'add' price from product.price, so it must be > 0.
+function validateVariantBasePrice_(groups, basePrice) {
+  if (!Array.isArray(groups) || !groups.length || hasVariantSetGroup_(groups)) return { ok:true };
+  var n = Number(basePrice);
+  if (!_variantHasValue_(basePrice) || !isFinite(n) || n <= 0) {
+    return { ok:false, error:'สินค้านี้ไม่มีกลุ่มแบบ "ตั้งราคา" ระบบจึงใช้ราคาหลักของสินค้าเป็นราคาเริ่มต้น กรุณาใส่ราคาหลักให้มากกว่า 0' };
+  }
+  return { ok:true };
 }
 
 function sanitizeVariantGroups_(groups) {
   if (!Array.isArray(groups)) return { ok:false, error:'variants ต้องเป็น array' };
+  // A payload that never mentions price_mode (pre-price_mode clients/tests) keeps
+  // legacy last-group-wins pricing. Once any group declares a mode, every group is
+  // explicit and at most one may set the price.
+  var explicitModes = groups.some(function(g){ return g && typeof g === 'object' && _variantHasValue_(g.price_mode); });
   var cleanGroups = [];
   var seenGroupNames = {};
+  var setGroups = [];
   for (var i=0; i<groups.length; i++) {
-    var groupR = sanitizeVariantGroup_(groups[i]);
+    var groupR = sanitizeVariantGroup_(groups[i], explicitModes);
     if (!groupR.ok) return groupR;
     var groupKey = '$' + String(groupR.value.name).toLowerCase();
     if (Object.prototype.hasOwnProperty.call(seenGroupNames, groupKey)) {
       return { ok:false, error:'ชื่อกลุ่ม variant "' + groupR.value.name + '" ซ้ำกัน' };
     }
     seenGroupNames[groupKey] = true;
+    if (explicitModes && groupR.value.price_mode === 'set') setGroups.push(groupR.value.name);
     cleanGroups.push(groupR.value);
+  }
+  if (setGroups.length > 1) {
+    return { ok:false, code:'TOO_MANY_SET_GROUPS',
+      error:'สินค้าหนึ่งชิ้นมีกลุ่มแบบ "ตั้งราคา" ได้เพียง 1 กลุ่ม แต่ตอนนี้มี ' + setGroups.length + ' กลุ่ม (' + setGroups.join(', ')
+        + ') กรุณาเลือกกลุ่มหลักไว้ 1 กลุ่ม แล้วเปลี่ยนกลุ่มอื่นเป็น "บวกเพิ่ม" หรือใส่ราคาพิเศษให้แต่ละแบบในตารางสต็อก' };
+  }
+  var combos = countVariantCombos_(cleanGroups);
+  if (combos > MAX_VARIANT_COMBOS) {
+    return { ok:false, code:'TOO_MANY_VARIANT_COMBOS',
+      error:'สินค้านี้มีตัวเลือกรวมกันทั้งหมด ' + combos + ' แบบ ซึ่งเกินจำนวนที่รองรับ (สูงสุด ' + MAX_VARIANT_COMBOS + ' แบบ) กรุณาลดจำนวนตัวเลือกลงก่อนบันทึก' };
   }
   return { ok:true, value:cleanGroups };
 }
 
-function sanitizeVariantGroup_(g) {
+function sanitizeVariantGroup_(g, explicitModes) {
   if (!g || typeof g !== 'object') return { ok:false, error: 'variant group ไม่ถูกต้อง' };
 
   var nameR = normalizePlainText_(g.name, { maxLen:VLEN.SHORT, fieldName:'variant.name' });
@@ -2877,42 +3417,62 @@ function sanitizeVariantGroup_(g) {
   var typeR = normalizeEnum_(g.type || 'text', ['color','image','text'], 'variant.type');
   if (!typeR.ok) return typeR;
 
+  var mode = 'set';
+  if (explicitModes) {
+    var modeR = normalizeEnum_(_variantHasValue_(g.price_mode) ? g.price_mode : 'set', ['set','add'], 'variant.price_mode');
+    if (!modeR.ok) return modeR;
+    mode = modeR.value;
+  }
+
   if (!Array.isArray(g.options) || g.options.length === 0) {
-    return { ok:false, error: 'variant "' + nameR.value + '": ต้องมี options อย่างน้อย 1 รายการ' };
+    return { ok:false, error: 'กลุ่ม "' + nameR.value + '" ยังไม่มีตัวเลือก กรุณาเพิ่มอย่างน้อย 1 ตัวเลือก' };
   }
   if (g.options.length > 100) {
-    return { ok:false, error: 'variant "' + nameR.value + '": options เกิน 100 รายการ' };
+    return { ok:false, error: 'กลุ่ม "' + nameR.value + '" มีตัวเลือกเกิน 100 รายการ กรุณาลดจำนวนตัวเลือก' };
   }
 
   var cleanOptions = [];
   var seenOptionLabels = {};
   for (var i = 0; i < g.options.length; i++) {
     var opt = g.options[i];
-    if (!opt || typeof opt !== 'object') return { ok:false, error: 'variant option ที่ ' + i + ': ไม่ถูกต้อง' };
+    if (!opt || typeof opt !== 'object') return { ok:false, error: 'ตัวเลือกที่ ' + (i + 1) + ' ในกลุ่ม "' + nameR.value + '" มีข้อมูลไม่ถูกต้อง' };
     var labelR = normalizePlainText_(opt.label, { maxLen:VLEN.SHORT, fieldName:'variant.option.label' });
     if (!labelR.ok) return labelR;
     var optionKey = '$' + String(labelR.value).toLowerCase();
     if (Object.prototype.hasOwnProperty.call(seenOptionLabels, optionKey)) {
-      return { ok:false, error:'variant "' + nameR.value + '": ชื่อตัวเลือก "' + labelR.value + '" ซ้ำกัน' };
+      return { ok:false, error:'กลุ่ม "' + nameR.value + '" มีตัวเลือกชื่อ "' + labelR.value + '" ซ้ำกัน กรุณาเปลี่ยนชื่อหรือลบตัวที่ซ้ำ' };
     }
     seenOptionLabels[optionKey] = true;
-    if (opt.price === undefined || opt.price === null || String(opt.price).trim() === '') {
-      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': กรุณาระบุราคา' };
+    var optionRef = 'ตัวเลือก "' + labelR.value + '" ในกลุ่ม "' + nameR.value + '"';
+    if (!_variantHasValue_(opt.price)) {
+      return { ok:false, error: optionRef + ': กรุณาใส่ราคา' };
     }
     var optionPrice = Number(opt.price);
-    if (!isFinite(optionPrice) || optionPrice <= 0) {
-      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': ราคาต้องมากกว่า 0' };
+    if (mode === 'add') {
+      if (!isFinite(optionPrice) || optionPrice < 0) {
+        return { ok:false, error: optionRef + ': ราคาที่บวกเพิ่มต้องเป็น 0 บาทขึ้นไป (ใส่ 0 ได้ถ้าตัวเลือกนี้ไม่ต้องบวกเพิ่ม)' };
+      }
+    } else if (!isFinite(optionPrice) || optionPrice <= 0) {
+      return { ok:false, error: optionRef + ': กรุณาใส่ราคาขายที่มากกว่า 0 บาท' };
     }
-    var optionStock = opt.stock !== undefined ? _normStockValue_(opt.stock) : -1;
-    if (optionStock === null) {
-      return { ok:false, error: 'variant "' + nameR.value + '" ตัวเลือกที่ ' + (i + 1) + ': สต็อกต้องเป็นจำนวนเต็ม ≥ 0 หรือเว้นว่าง' };
+    var optionWeight = _variantHasValue_(opt.weight_grams) ? Number(opt.weight_grams) : 0;
+    if (!isFinite(optionWeight) || optionWeight < 0) {
+      return { ok:false, error: optionRef + ': น้ำหนักต้องเป็น 0 กรัมขึ้นไป' };
     }
     var cleanOpt = {
       label:        labelR.value,
       price:        optionPrice,
-      weight_grams: Number(opt.weight_grams || 0),
-      stock:        optionStock
+      weight_grams: optionWeight
     };
+    // Option-level stock is accepted only from legacy clients that do not send
+    // variant_skus; productCreate/Update converts it into SKUs before persisting.
+    if (opt.stock !== undefined) {
+      var optionStock = _normStockValue_(opt.stock);
+      if (optionStock === null) {
+        return { ok:false, error: optionRef + ': สต็อกต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
+      }
+      cleanOpt.stock = optionStock;
+    }
     // Image fields validated downstream by uploadValidatedImage_ — pass through
     if (opt.image_file_id)     cleanOpt.image_file_id     = opt.image_file_id;
     if (opt.image)             cleanOpt.image             = opt.image;
@@ -2921,7 +3481,167 @@ function sanitizeVariantGroup_(g) {
     cleanOptions.push(cleanOpt);
   }
 
-  return { ok:true, value: { name:nameR.value, type:typeR.value, options:cleanOptions } };
+  var clean = { name:nameR.value, type:typeR.value, options:cleanOptions };
+  if (explicitModes) clean.price_mode = mode;
+  return { ok:true, value: clean };
+}
+
+// Validate an admin SKU map against the (already sanitized) groups. Unknown keys
+// are dropped; combinations not sent get stock 0 so nothing is sellable by accident.
+function sanitizeVariantSkus_(rawSkus, groups) {
+  if (rawSkus === undefined || rawSkus === null) rawSkus = {};
+  if (!_isPlainObject_(rawSkus)) return { ok:false, error:'variant_skus ต้องเป็น object' };
+  var sels = enumerateVariantSelections_(groups);
+  var out = {};
+  for (var i = 0; i < sels.length; i++) {
+    var key = buildVariantKey_(sels[i]);
+    var raw = Object.prototype.hasOwnProperty.call(rawSkus, key) ? rawSkus[key] : null;
+    var skuName = 'แบบ "' + _skuKeyLabel_(sels[i], groups) + '"';
+    if (raw !== null && !_isPlainObject_(raw)) return { ok:false, error:'ข้อมูลของ' + skuName + ' ไม่ถูกต้อง กรุณาตรวจสอบตารางสต็อกอีกครั้ง' };
+    var stock = (raw && raw.stock !== undefined) ? _normStockValue_(raw.stock) : 0;
+    if (stock === null) return { ok:false, error:'สต็อกของ' + skuName + ' ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป หรือเว้นว่างไว้หากขายได้ไม่จำกัด' };
+    var entry = { stock: stock };
+    if (raw && _variantHasValue_(raw.weight_grams)) {
+      var w = Number(raw.weight_grams);
+      if (!isFinite(w) || w < 0) return { ok:false, error:'น้ำหนักของ' + skuName + ' ต้องเป็น 0 กรัมขึ้นไป' };
+      if (w > 0) entry.weight_grams = w;
+    }
+    if (raw && _variantHasValue_(raw.price)) {
+      var pr = Number(raw.price);
+      if (!isFinite(pr) || pr <= 0) return { ok:false, error:'ราคาพิเศษของ' + skuName + ' ต้องมากกว่า 0 หรือเว้นว่างไว้เพื่อใช้ราคาตามสูตร' };
+      entry.price = pr;
+    }
+    out[key] = entry;
+  }
+  return { ok:true, value: out };
+}
+
+// Human-readable name of one combination for messages, e.g. "S / Brown" (group order).
+function _skuKeyLabel_(sel, groups) {
+  return (groups || []).map(function(g){ return sel[String((g || {}).name || '')]; }).join(' / ');
+}
+
+// SKU map equivalent to a product's pre-SKU option stock/weight. With 2+ groups
+// the last group's option stock is shared by many combinations, so each copy
+// must be reviewed by the admin (needs_review).
+function deriveLegacyVariantSkus_(product) {
+  var p = product || {};
+  var groups = Array.isArray(p.variants) ? p.variants : [];
+  var legacy = {};
+  for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) legacy[k] = p[k];
+  legacy.variant_skus = null;
+  var sels = enumerateVariantSelections_(groups);
+  var skus = {};
+  for (var i = 0; i < sels.length; i++) {
+    var r = resolveVariantSku_(legacy, sels[i]);
+    var entry = { stock: r.stock };
+    if (r.weight_grams > 0) entry.weight_grams = r.weight_grams;
+    skus[r.variant_key] = entry;
+  }
+  return { skus: skus, needs_review: groups.length > 1 };
+}
+
+// SKU map to persist when a product's variants are saved.
+//   rawSkus given (admin UI)                → validated as-is
+//   legacy client sending option-level stock → converted to per-combination stock
+//   neither, but the product already had SKUs → carried over by key (new combos = 0)
+//   neither and no prior SKUs               → unlimited (the old option default)
+function buildVariantSkusForSave_(groups, rawSkus, existingSkus) {
+  if (rawSkus !== undefined && rawSkus !== null) return sanitizeVariantSkus_(rawSkus, groups);
+  var hasOptionStock = (groups || []).some(function(g){
+    return (g.options || []).some(function(o){ return o && o.stock !== undefined; });
+  });
+  if (!hasOptionStock && existingSkus) return sanitizeVariantSkus_(existingSkus, groups);
+  var product = { stock: -1, variants: groups, variant_skus: null };
+  var out = {};
+  enumerateVariantSelections_(groups).forEach(function(sel){
+    var r = resolveVariantSku_(product, sel);
+    out[r.variant_key] = { stock: r.stock };
+  });
+  return { ok:true, value: out };
+}
+
+// Strip option-level stock once a product is SKU-managed.
+function stripVariantOptionStock_(groups) {
+  return (Array.isArray(groups) ? groups : []).map(function(g){
+    var copy = {};
+    for (var k in g) if (Object.prototype.hasOwnProperty.call(g, k)) copy[k] = g[k];
+    copy.options = (g.options || []).map(function(o){
+      var oc = {};
+      for (var ok in o) if (Object.prototype.hasOwnProperty.call(o, ok) && ok !== 'stock') oc[ok] = o[ok];
+      return oc;
+    });
+    return copy;
+  });
+}
+
+// Stock cell a product line draws from. pinfo = { prodStock, variants, skus }.
+function _resolveStockTarget_(pinfo, selectedVariants) {
+  var r = resolveVariantSku_({
+    stock: pinfo.prodStock, variants: pinfo.variants, variant_skus: pinfo.skus
+  }, selectedVariants);
+  var type = r.stock_source === 'sku' ? 'sku' : (r.stock_source === 'legacy_option' ? 'variant' : 'product');
+  return { type: type, key: r.variant_key, gIdx: r.gIdx, oIdx: r.oIdx, effStock: r.stock };
+}
+
+function _stockTargetId_(productId, target) {
+  var pid = String(productId);
+  if (target.type === 'sku') return pid + '::sku:' + target.key;
+  if (target.type === 'variant') return pid + '::opt:' + target.gIdx + '.' + target.oIdx;
+  return pid + '::product';
+}
+
+// Current stock value of a resolved target in pinfo (in memory).
+function _getStockTargetValue_(pinfo, target) {
+  if (target.type === 'sku') {
+    var e = pinfo.skus && Object.prototype.hasOwnProperty.call(pinfo.skus, target.key) ? pinfo.skus[target.key] : null;
+    return e ? _variantStockNumber_(e.stock, 0) : 0;
+  }
+  if (target.type === 'variant') {
+    return _variantStockNumber_(pinfo.variants[target.gIdx].options[target.oIdx].stock, -1);
+  }
+  return pinfo.prodStock;
+}
+
+// Write a new stock value into pinfo for a resolved target (in memory).
+function _setStockTargetValue_(pinfo, target, value) {
+  if (target.type === 'sku') {
+    if (!pinfo.skus) pinfo.skus = {};
+    var cur = pinfo.skus[target.key];
+    pinfo.skus[target.key] = Object.assign({}, cur || {}, { stock: value });
+  } else if (target.type === 'variant') {
+    pinfo.variants[target.gIdx].options[target.oIdx].stock = value;
+  } else {
+    pinfo.prodStock = value;
+  }
+}
+
+function _parseVariantSkusCell_(cell) {
+  var s = String(cell == null ? '' : cell).trim();
+  if (!s) return null;
+  try {
+    var v = JSON.parse(s);
+    return (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length) ? v : null;
+  } catch(_) { return null; }
+}
+
+// Display-only option.stock for SKU products: sum over combinations containing
+// the option (-1 if any is unlimited). Keeps older readers/admin lists sensible.
+function annotateOptionStockFromSkus_(groups, skus) {
+  var sels = enumerateVariantSelections_(groups);
+  return (groups || []).map(function(g){
+    var name = String(g.name || '');
+    return Object.assign({}, g, { options: (g.options || []).map(function(o){
+      var total = 0, unlimited = false;
+      for (var i = 0; i < sels.length; i++) {
+        if (sels[i][name] !== o.label) continue;
+        var e = skus[buildVariantKey_(sels[i])];
+        var s = e ? _variantStockNumber_(e.stock, 0) : 0;
+        if (s === -1) unlimited = true; else total += Math.max(0, s);
+      }
+      return Object.assign({}, o, { stock: unlimited ? -1 : total });
+    }) });
+  });
 }
 
 /* ---------- sanitizeShippingCompany_(c) ----------
@@ -3881,9 +4601,141 @@ function devResetSetupFlag_() {
 }
 function tickSync(){
   syncSnapIfStale_();
+  try { sweepExpiredUnpaidOrders_(); } catch(e){ try { Logger.log('[AUTO_CANCEL] sweep failed: ' + e); } catch(_){} }
   try { processLogQueue_(); }  catch(_){}
   try { cleanupLogArchive_(); } catch(_){}
 }
+
+/* ---------- Unpaid-order expiry (auto-cancel + restock) ----------
+ * An order that stays 'unpaid' longer than site config `unpaid_hold_hours`
+ * (default 24, 0 = off) is cancelled by tickSync and its stock (products,
+ * SKUs, active gifts) is returned. Without this, anyone could "buy" the whole
+ * inventory with fake unpaid orders and keep it locked forever.
+ *
+ * Grace for existing data: the clock starts at max(created_at, UNPAID_HOLD_SINCE).
+ * UNPAID_HOLD_SINCE is stamped the first time the sweep runs with the feature on,
+ * so orders that were already old at deploy time get a full window. */
+var UNPAID_HOLD_SINCE_PROP   = 'UNPAID_HOLD_SINCE';
+var UNPAID_HOLD_DEFAULT_HRS  = 24;
+var UNPAID_SWEEP_MAX_PER_RUN = 20;
+
+// Hours from site config; undefined/invalid → default, 0 → feature off.
+function getUnpaidHoldHours_(cfg) {
+  var v = cfg ? cfg.unpaid_hold_hours : undefined;
+  if (v === undefined || v === null || v === '') return UNPAID_HOLD_DEFAULT_HRS;
+  var n = Number(v);
+  if (!isFinite(n) || n < 0) return UNPAID_HOLD_DEFAULT_HRS;
+  return n;
+}
+
+// Pure: payment deadline (ms) for an order, or 0 when there is none
+// (feature off, or created_at unreadable — never cancel on bad data).
+function computePaymentDueAtMs_(createdAt, holdHours, sinceIso) {
+  if (!(holdHours > 0)) return 0;
+  var createdMs = createdAt ? new Date(String(createdAt)).getTime() : NaN;
+  if (!isFinite(createdMs) || createdMs <= 0) return 0;
+  var sinceMs = sinceIso ? new Date(String(sinceIso)).getTime() : NaN;
+  var startMs = isFinite(sinceMs) ? Math.max(createdMs, sinceMs) : createdMs;
+  return startMs + holdHours * 3600000;
+}
+
+// Payment deadline as ISO for display ('' when none). Read-only: never stamps
+// UNPAID_HOLD_SINCE — before the first sweep the grace start is "now".
+// Sheets may auto-convert an ISO string cell into a Date object.
+function _cellIso_(v) { return (v instanceof Date) ? v.toISOString() : v; }
+
+function getPaymentDueAtIso_(createdAt) {
+  var hours = getUnpaidHoldHours_(readSiteConfig_());
+  var since = SP.getProperty(UNPAID_HOLD_SINCE_PROP) || nowISO_();
+  var ms = computePaymentDueAtMs_(createdAt, hours, since);
+  return ms ? new Date(ms).toISOString() : '';
+}
+
+function sweepExpiredUnpaidOrders_() {
+  var hours = getUnpaidHoldHours_(readSiteConfig_());
+  if (!(hours > 0)) return { ok:true, cancelled:0, disabled:true };
+  var since = SP.getProperty(UNPAID_HOLD_SINCE_PROP);
+  if (!since) { since = nowISO_(); SP.setProperty(UNPAID_HOLD_SINCE_PROP, since); }
+  if (checkRotateLock_()) return { ok:true, cancelled:0, skipped:'rotate_lock' };
+
+  var sh = sheetOrders_();
+  var n  = sh.getLastRow();
+  if (n < 2) return { ok:true, cancelled:0 };
+  var statusCol  = ORDER_COLS.indexOf('status') + 1;
+  var createdCol = ORDER_COLS.indexOf('created_at') + 1;
+  var itemsCol   = ORDER_COLS.indexOf('items_json') + 1;
+  var histCol    = ORDER_COLS.indexOf('status_history_json') + 1;
+  var updCol     = ORDER_COLS.indexOf('updated_at') + 1;
+  var idCol      = ORDER_COLS.indexOf('order_id') + 1;
+
+  // Cheap pre-scan without the lock: order_id, created_at, updated_at, status
+  // are the first four columns.
+  var nowMs = Date.now();
+  var scan = sh.getRange(2, 1, n - 1, statusCol).getValues();
+  var candidateIds = [];
+  for (var i = 0; i < scan.length && candidateIds.length < UNPAID_SWEEP_MAX_PER_RUN; i++) {
+    var st = String(scan[i][statusCol - 1] || '').toLowerCase();
+    if (st !== 'unpaid') continue;
+    var due = computePaymentDueAtMs_(_cellIso_(scan[i][createdCol - 1]), hours, since);
+    if (due && nowMs > due && scan[i][idCol - 1]) candidateIds.push(String(scan[i][idCol - 1]));
+  }
+  if (!candidateIds.length) return { ok:true, cancelled:0 };
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { ok:true, cancelled:0, skipped:'busy' };
+  var snapshotUpdates = [];
+  var cancelledIds = [];
+  try {
+    // Rows can move if an admin deleted orders between the scan and the lock,
+    // so re-locate each candidate by id and re-check it under the lock.
+    var ids = sh.getRange(2, idCol, sh.getLastRow() - 1, 1).getValues();
+    candidateIds.forEach(function(orderId) {
+      var rowNo = -1;
+      for (var k = 0; k < ids.length; k++) { if (String(ids[k][0]) === orderId) { rowNo = k + 2; break; } }
+      if (rowNo < 0) return;
+      // Re-check under the lock: a slip upload may have moved it to 'paid'.
+      var status = String(sh.getRange(rowNo, statusCol).getValue() || '').toLowerCase();
+      if (status !== 'unpaid') return;
+      var dueMs = computePaymentDueAtMs_(_cellIso_(sh.getRange(rowNo, createdCol).getValue()), hours, since);
+      if (!dueMs || Date.now() <= dueMs) return;
+
+      var items;
+      try { items = JSON.parse(String(sh.getRange(rowNo, itemsCol).getValue() || '[]')); } catch(_) { items = []; }
+      var res = _changeOrderStock_(items, 'restore');
+      if (!res || !res.ok) return;
+      var history;
+      try { history = JSON.parse(String(sh.getRange(rowNo, histCol).getValue() || '[]')); } catch(_) { history = []; }
+      if (!Array.isArray(history)) history = [];
+      var now = nowISO_();
+      history.push({ status:'cancelled', timestamp:now, auto:true,
+                     note:'ยกเลิกอัตโนมัติ: ไม่ชำระเงินภายใน ' + hours + ' ชั่วโมง' });
+      try {
+        sh.getRange(rowNo, updCol).setValue(now);
+        sh.getRange(rowNo, statusCol).setValue('cancelled');
+        sh.getRange(rowNo, histCol).setValue(JSON.stringify(history));
+      } catch (writeErr) {
+        // Status not written → put the stock back so inventory matches 'unpaid'.
+        try {
+          var rb = _changeOrderStock_(items, 'deduct');
+          if (rb && rb.snapshotUpdates) snapshotUpdates = snapshotUpdates.concat(rb.snapshotUpdates);
+        } catch(_) {}
+        return;
+      }
+      snapshotUpdates = snapshotUpdates.concat(res.snapshotUpdates || []);
+      cancelledIds.push(orderId);
+    });
+  } finally {
+    try { lock.releaseLock(); } catch(_) {}
+    try { if (snapshotUpdates.length) _patchSnapshotStock_(snapshotUpdates); } catch(_) {}
+  }
+  cancelledIds.forEach(function(orderId) {
+    enqueueLog_('order.auto_cancel', { category:['order'], type:['change'], outcome:'success',
+      route:'system', rpc:'tickSync',
+      meta:{ order_id_hash: hashForLog_(orderId, 'o_'), order_status:'cancelled', hold_hours: hours } }, null);
+  });
+  return { ok:true, cancelled: cancelledIds.length };
+}
+
 function adminResyncSnapshot(token){ if (!requireAdmin_(token)) return { ok: false, error: 'AUTH_REQUIRED' }; rebuildSnap_(); return {ok:true}; }
 function adminDeactivateOrphanedProductsRpc(token) {
   var _sess = requireAdmin_(token);
@@ -3924,7 +4776,8 @@ const ORDER_COLS = [
   'customer_notes','shipping_fee','subtotal','total','shipping_method_id',
   'items_json','status_history_json','shipping_info_json',
   'customer_contact','token','slip_drive_file_id','token_expires_at',
-  'tracking_json','fulfillment_shipping_json','order_discount_json'
+  'tracking_json','fulfillment_shipping_json','order_discount_json',
+  'token_lookup'   // SHA-256 hex of the plaintext token — O(1) lookup index (see orderTokenLookupHash_)
 ];
 
 function sheetOrders_() {
@@ -4024,20 +4877,135 @@ function getPromotionStatus_(promo, now) {
   return status === 'ended' ? 'expired' : status;
 }
 
+// Normalize one product or variant reference, including an optional quantity.
+// Empty product IDs are not usable references.
+function _normalizeItemRef_(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  var productId = String(raw.product_id == null ? '' : raw.product_id).trim();
+  if (!productId) return null;
+  var ref = {
+    product_id: productId,
+    variant_key: raw.variant_key == null ? '' : String(raw.variant_key).trim()
+  };
+  if (raw.min_qty != null && raw.min_qty !== '') ref.min_qty = Number(raw.min_qty);
+  return ref;
+}
+
+// Convert legacy promotion targets to item references without changing the input.
+// Unknown target types remain unknown for caller validation.
+function _legacyTargetToItems_(targetType, target) {
+  if (targetType === 'all') return { target_type: 'all', target: [] };
+  if (targetType !== 'product' && targetType !== 'variant' && targetType !== 'items') {
+    return { target_type: String(targetType || ''), target: [] };
+  }
+  var refs = [];
+  var entries = Array.isArray(target) ? target : [];
+  for (var i = 0; i < entries.length; i++) {
+    var ref = _normalizeItemRef_(entries[i]);
+    if (!ref) continue;
+    if (targetType === 'product') ref.variant_key = '';
+    refs.push(ref);
+  }
+  return { target_type: 'items', target: refs };
+}
+
+// Convert legacy required-product or required-variant conditions to item refs.
+// Parsed condition data and its entries are copied before normalization.
+function _legacyConditionToItems_(conditionType, conditionJson) {
+  if (typeof conditionJson === 'string') {
+    try { conditionJson = JSON.parse(conditionJson); } catch (_) { conditionJson = {}; }
+  }
+  if (!conditionJson || typeof conditionJson !== 'object' || Array.isArray(conditionJson)) conditionJson = {};
+  if (conditionType === 'min_subtotal') {
+    var copy = {};
+    for (var key in conditionJson) {
+      if (Object.prototype.hasOwnProperty.call(conditionJson, key)) copy[key] = conditionJson[key];
+    }
+    return { condition_type: conditionType, condition_json: copy };
+  }
+  if (conditionType !== 'required_products' && conditionType !== 'required_variants' && conditionType !== 'required_items') {
+    return { condition_type: conditionType, condition_json: {} };
+  }
+  var sourceKey = conditionType === 'required_products' ? 'required_products'
+    : conditionType === 'required_variants' ? 'required_variants' : 'required_items';
+  var entries = Array.isArray(conditionJson[sourceKey]) ? conditionJson[sourceKey] : [];
+  var refs = [];
+  for (var i = 0; i < entries.length; i++) {
+    var ref = _normalizeItemRef_(entries[i]);
+    if (!ref) continue;
+    if (conditionType === 'required_products') ref.variant_key = '';
+    refs.push(ref);
+  }
+  return {
+    condition_type: 'required_items',
+    condition_json: { match_mode: conditionJson.match_mode === 'any' ? 'any' : 'all', required_items: refs }
+  };
+}
+
+// Partial updates merge the patch over the stored row. A patch that sends only
+// condition_json (no condition_type) must not inherit a stored type of another
+// shape — e.g. a legacy client sending { required_products:[…] } onto a row now
+// saved as 'required_items'. Infer the type from the patch's own keys instead.
+function _conditionTypeForPatch_(patch) {
+  if (!patch || patch.condition_type !== undefined || patch.condition_json === undefined) return undefined;
+  var cj = patch.condition_json;
+  if (typeof cj === 'string') { try { cj = JSON.parse(cj); } catch (_) { return undefined; } }
+  if (!cj || typeof cj !== 'object') return undefined;
+  if (Array.isArray(cj.required_items)) return 'required_items';
+  if (Array.isArray(cj.required_products)) return 'required_products';
+  if (Array.isArray(cj.required_variants)) return 'required_variants';
+  if (cj.min_subtotal !== undefined) return 'min_subtotal';
+  return undefined;
+}
+
+// Match a cart line to a product-wide or exact-variant item reference.
+function _itemRefMatches_(ref, productId, variantKey) {
+  if (!ref) return false;
+  return String(ref.product_id) === String(productId)
+    && (ref.variant_key == null || ref.variant_key === ''
+      || String(ref.variant_key) === String(variantKey || ''));
+}
+
+// Rank an exact variant above a product-wide item reference.
+function _itemRefRank_(ref) {
+  return ref && typeof ref.variant_key === 'string' && ref.variant_key !== '' ? 3 : 2;
+}
+
+// Sum quantities on every cart line matched by an item reference.
+function _itemRefQty_(ref, items) {
+  if (!Array.isArray(items)) return 0;
+  var qty = 0;
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    if (item && _itemRefMatches_(ref, item.product_id, item.variant_key)) qty += Number(item.qty || 0);
+  }
+  return qty;
+}
+
+// Check whether two item references can address the same product or variant.
+function _itemRefsOverlap_(a, b) {
+  if (!a || !b || String(a.product_id) !== String(b.product_id)) return false;
+  var aKey = a.variant_key == null ? '' : String(a.variant_key);
+  var bKey = b.variant_key == null ? '' : String(b.variant_key);
+  return aKey === '' || bKey === '' || aKey === bKey;
+}
+
+function _promoMatchRank_(promo, productId, variantKey) {
+  var target = _legacyTargetToItems_(promo.target_type, promo.target);
+  if (target.target_type === 'all') return 1;
+  if (target.target_type !== 'items') return 0;
+  var rank = 0;
+  for (var i = 0; i < target.target.length; i++) {
+    var ref = target.target[i];
+    if (_itemRefMatches_(ref, productId, variantKey)) {
+      rank = Math.max(rank, _itemRefRank_(ref));
+    }
+  }
+  return rank;
+}
+
 function promoMatchesTarget_(promo, productId, variantKey) {
-  var t = promo.target_type;
-  var arr = Array.isArray(promo.target) ? promo.target : [];
-  if (t === 'all') return true;
-  if (t === 'product') {
-    return arr.some(function(x){ return String(x.product_id) === String(productId); });
-  }
-  if (t === 'variant') {
-    return arr.some(function(x){
-      return String(x.product_id) === String(productId)
-          && String(x.variant_key || '') === String(variantKey || '');
-    });
-  }
-  return false;
+  return _promoMatchRank_(promo, productId, variantKey) > 0;
 }
 
 function rowToPromotion_(r) {
@@ -4193,24 +5161,67 @@ function resolveBestOrderTotalPromo_(promos, qualifiedIds, subtotal, now) {
 // the winner so callers never recompute (single source of price truth). A promo whose
 // rounding yields zero discount can still win over "no promo" (final == base) — harmless.
 function resolveBestPromotionForLine_(promos, productId, variantKey, basePrice, now, filterFn) {
-  var rank = { variant: 3, product: 2, all: 1 };
-  var best = null, bestPricing = null;
+  var best = null, bestPricing = null, bestRank = 0;
   for (var i = 0; i < promos.length; i++) {
     var p = promos[i];
     if (filterFn && !filterFn(p)) continue;
     if (!_promoIsActive_(p, now)) continue;
-    if (!promoMatchesTarget_(p, productId, variantKey)) continue;
+    var matchedRank = _promoMatchRank_(p, productId, variantKey);
+    if (!matchedRank) continue;
     var pricing = calcPromotionPrice_(basePrice, p);
-    if (!best) { best = p; bestPricing = pricing; continue; }
+    if (!best) { best = p; bestPricing = pricing; bestRank = matchedRank; continue; }
     var d = pricing.unit_final_price - bestPricing.unit_final_price;
     if (d > 0) continue;
-    if (d < 0) { best = p; bestPricing = pricing; continue; }
-    var ra = rank[p.target_type] || 0, rb = rank[best.target_type] || 0;
-    if (ra > rb || (ra === rb && String(p.created_at).localeCompare(String(best.created_at)) > 0)) {
-      best = p; bestPricing = pricing;
+    if (d < 0) { best = p; bestPricing = pricing; bestRank = matchedRank; continue; }
+    if (matchedRank > bestRank || (matchedRank === bestRank && String(p.created_at).localeCompare(String(best.created_at)) > 0)) {
+      best = p; bestPricing = pricing; bestRank = matchedRank;
     }
   }
   return best ? { promo: best, pricing: bestPricing } : null;
+}
+
+function _variantKeyLabel_(key) {
+  if (!key) return '';
+  return String(key).split('|').map(function(part) {
+    var eq = part.indexOf('=');
+    return eq < 0 ? part : part.slice(eq + 1);
+  }).join(' / ');
+}
+
+function _validateItemRefs_(rawList, prodMap, opts) {
+  if (!Array.isArray(rawList) || !rawList.length) return { ok: false, error: opts.emptyMessage };
+  var refs = [];
+  var seen = {};
+  var whole = {};
+  var keyed = {};
+  for (var i = 0; i < rawList.length; i++) {
+    var ref = _normalizeItemRef_(rawList[i]);
+    if (!ref) return { ok: false, error: 'ข้อมูลสินค้าไม่ถูกต้อง' };
+    var prod = Object.prototype.hasOwnProperty.call(prodMap, ref.product_id) ? prodMap[ref.product_id] : null;
+    if (!prod) return { ok: false, error: 'ไม่พบสินค้าที่เลือก (รหัส ' + ref.product_id + ') อาจถูกลบไปแล้ว' };
+    var title = String(prod.title || ref.product_id);
+    var label = _variantKeyLabel_(ref.variant_key);
+    if (ref.variant_key && (!(prod.variants || []).length || enumerateVariantKeys_(prod).indexOf(ref.variant_key) < 0))
+      return { ok: false, error: 'ตัวเลือก "' + label + '" ของ "' + title + '" ไม่มีอยู่แล้ว กรุณาเลือกใหม่' };
+    var identity = ref.product_id + '\u0000' + ref.variant_key;
+    if (seen[identity])
+      return { ok: false, error: '"' + title + (ref.variant_key ? ' / ' + label : ' (ทุกตัวเลือก)') + '" ถูกเลือกซ้ำ' };
+    seen[identity] = true;
+    if (opts.forbidWholeAndVariantSameProduct) {
+      if (ref.variant_key) keyed[ref.product_id] = true;
+      else whole[ref.product_id] = true;
+      if (whole[ref.product_id] && keyed[ref.product_id])
+        return { ok: false, error: '"' + title + '" ถูกเลือกทั้งแบบทุกตัวเลือกและแบบเจาะจงตัวเลือก กรุณาเลือกอย่างใดอย่างหนึ่ง' };
+    }
+    var output = { product_id: ref.product_id, variant_key: ref.variant_key };
+    if (opts.withQty) {
+      if (!isFinite(ref.min_qty) || Math.floor(ref.min_qty) !== ref.min_qty || ref.min_qty < 1)
+        return { ok: false, error: 'จำนวนขั้นต่ำของ "' + title + '" ต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
+      output.min_qty = ref.min_qty;
+    }
+    refs.push(output);
+  }
+  return { ok: true, refs: refs };
 }
 
 function validatePromotionPayload_(payload, isUpdate) {
@@ -4235,8 +5246,8 @@ function validatePromotionPayload_(payload, isUpdate) {
     p.discount_value = dv;
   }
   if (!isUpdate || p.target_type !== undefined) {
-    if (['all','product','variant'].indexOf(String(p.target_type)) < 0)
-      return { ok: false, error: 'target_type ต้องเป็น all/product/variant' };
+    if (['all','items','product','variant'].indexOf(String(p.target_type)) < 0)
+      return { ok: false, error: 'target_type ต้องเป็น all หรือ items' };
   }
   // Discount scope: 'item' (per-unit discount on targeted products — default/legacy) or
   // 'order_total' (a single deduction from the whole-order subtotal). Order-total is only
@@ -4260,27 +5271,24 @@ function validatePromotionPayload_(payload, isUpdate) {
     p.target_type = 'all';
     p.target = [];
   }
-  var targetArr = Array.isArray(p.target) ? p.target : [];
-  if (effScope !== 'order_total' && p.target_type !== 'all' && targetArr.length === 0)
-    return { ok: false, error: 'ต้องเลือก target อย่างน้อย 1 รายการ' };
-  // Validate target entries against snapshot (skipped for order-total, which forced 'all')
-  if (effScope !== 'order_total' && (p.target_type === 'product' || p.target_type === 'variant')) {
+  if (p.target_type === 'all') p.target = [];
+  if (effScope !== 'order_total' && p.target_type !== 'all') {
+    if (Array.isArray(p.target)) {
+      for (var rawTargetIndex = 0; rawTargetIndex < p.target.length; rawTargetIndex++) {
+        if (!_normalizeItemRef_(p.target[rawTargetIndex])) return { ok: false, error: 'ข้อมูลสินค้าไม่ถูกต้อง' };
+      }
+    }
+    var targetItems = _legacyTargetToItems_(p.target_type, p.target);
     var snap = getSnap_();
     var prodMap = {};
     snap.forEach(function(prod){ prodMap[String(prod.id)] = prod; });
-    for (var i = 0; i < targetArr.length; i++) {
-      var t = targetArr[i] || {};
-      var prod = prodMap[String(t.product_id)];
-      if (!prod) return { ok: false, error: 'สินค้าใน target ไม่พบ: ' + t.product_id };
-      if (p.target_type === 'variant') {
-        var vk = String(t.variant_key || '');
-        if (!vk) return { ok: false, error: 'variant target ต้องระบุ variant_key' };
-        // Build all valid variant_keys from this product's variants
-        var validKeys = enumerateVariantKeys_(prod);
-        if (validKeys.indexOf(vk) < 0)
-          return { ok: false, error: 'variant_key ไม่ตรงกับ variant ของสินค้า ' + prod.title + ': ' + vk };
-      }
-    }
+    var targetCheck = _validateItemRefs_(targetItems.target, prodMap, {
+      withQty: false, forbidWholeAndVariantSameProduct: true,
+      emptyMessage: 'กรุณาเลือกสินค้าที่ได้รับส่วนลดอย่างน้อย 1 รายการ'
+    });
+    if (!targetCheck.ok) return targetCheck;
+    p.target_type = 'items';
+    p.target = targetCheck.refs;
   }
   // Application mode + qualifying condition (mirrors gift-rule condition validation).
   // Direct (unconditional) mode is the default and forces an empty condition so legacy
@@ -4294,7 +5302,7 @@ function validatePromotionPayload_(payload, isUpdate) {
   // Resolve the effective mode for condition validation (merged payloads may omit it).
   var effMode = (p.application_mode !== undefined) ? p.application_mode : 'direct';
   if (effMode === 'conditional') {
-    if (['min_subtotal','required_products','required_variants'].indexOf(String(p.condition_type)) < 0)
+    if (['min_subtotal','required_items','required_products','required_variants'].indexOf(String(p.condition_type)) < 0)
       return { ok: false, error: 'ประเภทเงื่อนไขไม่ถูกต้อง' };
     var cj = p.condition_json || {};
     if (typeof cj === 'string') { try { cj = JSON.parse(cj); } catch(_) { cj = {}; } }
@@ -4303,57 +5311,25 @@ function validatePromotionPayload_(payload, isUpdate) {
       var minSub = Number(cj.min_subtotal);
       if (!isFinite(minSub) || minSub <= 0) return { ok: false, error: 'ต้องระบุยอดซื้อขั้นต่ำมากกว่า 0' };
       cj = { min_subtotal: minSub, calculation_base: 'after_discount_before_shipping' };
-    } else if (p.condition_type === 'required_products') {
-      if (!Array.isArray(cj.required_products) || !cj.required_products.length)
-        return { ok: false, error: 'ต้องเลือกสินค้าเงื่อนไขอย่างน้อย 1 รายการ' };
-      cj.match_mode = (cj.match_mode === 'any') ? 'any' : 'all';
-    } else if (p.condition_type === 'required_variants') {
-      if (!Array.isArray(cj.required_variants) || !cj.required_variants.length)
-        return { ok: false, error: 'ต้องเลือกตัวเลือกเงื่อนไขอย่างน้อย 1 รายการ' };
-      cj.match_mode = (cj.match_mode === 'any') ? 'any' : 'all';
-    }
-    // Validate condition entries against the product snapshot + reject duplicates.
-    if (p.condition_type === 'required_products' || p.condition_type === 'required_variants') {
+    } else {
+      var sourceKey = p.condition_type === 'required_products' ? 'required_products'
+        : p.condition_type === 'required_variants' ? 'required_variants' : 'required_items';
+      if (Array.isArray(cj[sourceKey])) {
+        for (var rawConditionIndex = 0; rawConditionIndex < cj[sourceKey].length; rawConditionIndex++) {
+          if (!_normalizeItemRef_(cj[sourceKey][rawConditionIndex])) return { ok: false, error: 'ข้อมูลสินค้าไม่ถูกต้อง' };
+        }
+      }
+      var conditionItems = _legacyConditionToItems_(p.condition_type, cj);
       var csnap = getSnap_();
       var cProdMap = {};
       csnap.forEach(function(prod){ cProdMap[String(prod.id)] = prod; });
-      if (p.condition_type === 'required_products') {
-        var seenCP = {};
-        var normReqP = [];
-        for (var cpi = 0; cpi < cj.required_products.length; cpi++) {
-          var rqp = cj.required_products[cpi] || {};
-          var cpid = String(rqp.product_id || '');
-          if (!cProdMap[cpid]) return { ok: false, error: 'สินค้าเงื่อนไขไม่พบ: ' + cpid };
-          if (seenCP[cpid]) return { ok: false, error: 'มีสินค้าเงื่อนไขซ้ำกัน' };
-          seenCP[cpid] = true;
-          var mq = Number(rqp.min_qty);
-          if (!isFinite(mq) || Math.floor(mq) !== mq || mq < 1)
-            return { ok: false, error: 'จำนวนขั้นต่ำของสินค้าเงื่อนไขต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
-          normReqP.push({ product_id: cpid, min_qty: mq });
-        }
-        cj.required_products = normReqP;
-      } else {
-        var seenCV = {};
-        var normReqV = [];
-        for (var cvi = 0; cvi < cj.required_variants.length; cvi++) {
-          var rqv = cj.required_variants[cvi] || {};
-          var cvpid = String(rqv.product_id || '');
-          var cvk = String(rqv.variant_key || '');
-          var cvProd = cProdMap[cvpid];
-          if (!cvProd) return { ok: false, error: 'สินค้าเงื่อนไขไม่พบ: ' + cvpid };
-          if (!cvk) return { ok: false, error: 'เงื่อนไขตัวเลือกต้องระบุ variant_key' };
-          if (enumerateVariantKeys_(cvProd).indexOf(cvk) < 0)
-            return { ok: false, error: 'variant_key เงื่อนไขไม่ตรงกับสินค้า ' + cvProd.title + ': ' + cvk };
-          var cvKey = cvpid + '|' + cvk;
-          if (seenCV[cvKey]) return { ok: false, error: 'มีตัวเลือกเงื่อนไขซ้ำกัน' };
-          seenCV[cvKey] = true;
-          var mqv = Number(rqv.min_qty);
-          if (!isFinite(mqv) || Math.floor(mqv) !== mqv || mqv < 1)
-            return { ok: false, error: 'จำนวนขั้นต่ำของตัวเลือกเงื่อนไขต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป' };
-          normReqV.push({ product_id: cvpid, variant_key: cvk, min_qty: mqv });
-        }
-        cj.required_variants = normReqV;
-      }
+      var conditionCheck = _validateItemRefs_(conditionItems.condition_json.required_items, cProdMap, {
+        withQty: true, forbidWholeAndVariantSameProduct: false,
+        emptyMessage: 'กรุณาเลือกสินค้าเงื่อนไขอย่างน้อย 1 รายการ'
+      });
+      if (!conditionCheck.ok) return conditionCheck;
+      p.condition_type = 'required_items';
+      cj = { match_mode: conditionItems.condition_json.match_mode, required_items: conditionCheck.refs };
     }
     p.condition_json = cj;
   } else if (effMode === 'direct') {
@@ -4378,24 +5354,7 @@ function validatePromotionPayload_(payload, isUpdate) {
 function enumerateVariantKeys_(product) {
   var groups = (product && product.variants) || [];
   if (!groups.length) return [''];
-  // Cartesian product of (groupName -> [optionLabel, ...])
-  var combos = [{}];
-  for (var i = 0; i < groups.length; i++) {
-    var g = groups[i];
-    var name = String(g.name || '');
-    var opts = (g.options || []).map(function(o){ return String(o.label || ''); });
-    var next = [];
-    for (var c = 0; c < combos.length; c++) {
-      for (var o = 0; o < opts.length; o++) {
-        var copy = {};
-        for (var k in combos[c]) if (combos[c].hasOwnProperty(k)) copy[k] = combos[c][k];
-        copy[name] = opts[o];
-        next.push(copy);
-      }
-    }
-    combos = next;
-  }
-  return combos.map(function(sel){ return buildVariantKey_(sel); });
+  return enumerateVariantSelections_(groups).map(function(sel){ return buildVariantKey_(sel); });
 }
 
 // Returns true if interval [a1,a2] overlaps [b1,b2]
@@ -4409,18 +5368,12 @@ function intervalsOverlap_(a1, a2, b1, b2) {
 }
 
 function targetsOverlap_(p1, p2) {
-  if (p1.target_type === 'all' || p2.target_type === 'all') return true;
-  var arr1 = Array.isArray(p1.target) ? p1.target : [];
-  var arr2 = Array.isArray(p2.target) ? p2.target : [];
-  // product vs product/variant — overlap if same product_id
-  // variant vs variant — overlap if same (product_id, variant_key)
-  for (var i = 0; i < arr1.length; i++) {
-    for (var j = 0; j < arr2.length; j++) {
-      var a = arr1[i] || {}, b = arr2[j] || {};
-      if (String(a.product_id) !== String(b.product_id)) continue;
-      if (p1.target_type === 'product' || p2.target_type === 'product') return true;
-      // both variant — must match variant_key
-      if (String(a.variant_key || '') === String(b.variant_key || '')) return true;
+  var t1 = _legacyTargetToItems_(p1.target_type, p1.target);
+  var t2 = _legacyTargetToItems_(p2.target_type, p2.target);
+  if (t1.target_type === 'all' || t2.target_type === 'all') return true;
+  for (var i = 0; i < t1.target.length; i++) {
+    for (var j = 0; j < t2.target.length; j++) {
+      if (_itemRefsOverlap_(t1.target[i], t2.target[j])) return true;
     }
   }
   return false;
@@ -4483,23 +5436,19 @@ function applyPromotionsToProducts_(products, now) {
     // Conditional promos depend on the whole cart, so they cannot be baked into the
     // per-product snapshot. They surface via the cart eligibility preview instead.
     if (ap.application_mode === 'conditional') continue;
-    if (ap.target_type === 'all') {
+    var apTarget = _legacyTargetToItems_(ap.target_type, ap.target);
+    if (apTarget.target_type === 'all') {
       allPromos.push(ap);
-    } else if (ap.target_type === 'product') {
-      var pArr = Array.isArray(ap.target) ? ap.target : [];
-      for (var aj = 0; aj < pArr.length; aj++) {
-        var apid = String(pArr[aj] && pArr[aj].product_id || '');
-        if (!apid) continue;
-        (byProduct[apid] = byProduct[apid] || []).push(ap);
-      }
-    } else if (ap.target_type === 'variant') {
-      var vArr = Array.isArray(ap.target) ? ap.target : [];
-      for (var ak = 0; ak < vArr.length; ak++) {
-        var t = vArr[ak] || {};
-        var vpid = String(t.product_id || '');
-        if (!vpid) continue;
-        var vkey = vpid + '|' + String(t.variant_key || '');
-        (byVariant[vkey] = byVariant[vkey] || []).push(ap);
+    } else if (apTarget.target_type === 'items') {
+      for (var aj = 0; aj < apTarget.target.length; aj++) {
+        var ref = apTarget.target[aj];
+        var apid = ref.product_id;
+        if (ref.variant_key === '') {
+          (byProduct[apid] = byProduct[apid] || []).push(ap);
+        } else {
+          var vkey = apid + '|' + ref.variant_key;
+          (byVariant[vkey] = byVariant[vkey] || []).push(ap);
+        }
       }
     }
   }
@@ -4508,7 +5457,11 @@ function applyPromotionsToProducts_(products, now) {
     var candidates = (byVariant[pidStr + '|' + String(variantKey || '')] || [])
       .concat(byProduct[pidStr] || [], allPromos);
     if (!candidates.length) return null;
-    return resolveBestPromotionForLine_(candidates, productId, variantKey, basePrice, now, null);
+    var unique = [];
+    for (var ci = 0; ci < candidates.length; ci++) {
+      if (unique.indexOf(candidates[ci]) < 0) unique.push(candidates[ci]);
+    }
+    return resolveBestPromotionForLine_(unique, productId, variantKey, basePrice, now, null);
   }
 
   for (var pi = 0; pi < products.length; pi++) {
@@ -4550,31 +5503,9 @@ function enumerateVariantCombos_(product) {
   var groups = (product && product.variants) || [];
   var basePrice = Number(product.price || 0);
   if (!groups.length) return [{ sel: {}, basePrice: basePrice }];
-  var combos = [{ sel: {}, optsChosen: [] }];
-  for (var i = 0; i < groups.length; i++) {
-    var g = groups[i];
-    var name = String(g.name || '');
-    var opts = g.options || [];
-    var next = [];
-    for (var c = 0; c < combos.length; c++) {
-      for (var o = 0; o < opts.length; o++) {
-        var sel = {};
-        for (var k in combos[c].sel) if (combos[c].sel.hasOwnProperty(k)) sel[k] = combos[c].sel[k];
-        sel[name] = String(opts[o].label || '');
-        next.push({ sel: sel, optsChosen: combos[c].optsChosen.concat([opts[o]]) });
-      }
-    }
-    combos = next;
-  }
-  return combos.map(function(c){
-    // Variant base price = price of the matched options (last-wins, mirroring submitOrderRpc)
-    var bp = basePrice;
-    for (var i = 0; i < c.optsChosen.length; i++) {
-      var op = c.optsChosen[i];
-      if (op.price !== undefined) bp = Number(op.price);
-      else if (op.delta !== undefined) bp = basePrice + Number(op.delta || 0);
-    }
-    return { sel: c.sel, basePrice: bp };
+  // Per-combination unit price before promotions — same resolver as checkout.
+  return enumerateVariantSelections_(groups).map(function(sel){
+    return { sel: sel, basePrice: computeVariantUnitPrice_(product, sel) };
   });
 }
 
@@ -4597,9 +5528,24 @@ function evaluatePromotionQualified_(promo, ctx) {
     if (minSub <= 0) return false;
     return Number(ctx.subtotal_after_promo || 0) >= minSub;
   }
-  if (ct === 'required_products') return _promoRequiredMet_(cj.required_products, cj.match_mode, ctx, false);
-  if (ct === 'required_variants') return _promoRequiredMet_(cj.required_variants, cj.match_mode, ctx, true);
+  if (ct === 'required_products' || ct === 'required_variants' || ct === 'required_items') {
+    var condition = _legacyConditionToItems_(ct, promo.condition_json);
+    return _itemRefsRequiredMet_(condition.condition_json.required_items, condition.condition_json.match_mode, ctx);
+  }
   return false;
+}
+
+function _itemRefsRequiredMet_(refs, matchMode, ctx) {
+  if (!Array.isArray(refs) || !refs.length) return false;
+  var anyMode = String(matchMode) === 'any';
+  for (var i = 0; i < refs.length; i++) {
+    var ref = refs[i];
+    var minQ = Number(ref.min_qty || 1); if (minQ <= 0) minQ = 1;
+    var met = _itemRefQty_(ref, ctx.items) >= minQ;
+    if (anyMode) { if (met) return true; }
+    else { if (!met) return false; }
+  }
+  return anyMode ? false : true;
 }
 
 // Shared all/any matcher for required_products & required_variants conditions.
@@ -4607,24 +5553,11 @@ function evaluatePromotionQualified_(promo, ctx) {
 // match_mode 'any': at least one entry's min_qty must be met.
 // Missing/legacy match_mode defaults to 'all'.
 function _promoRequiredMet_(req, matchMode, ctx, isVariant) {
-  req = Array.isArray(req) ? req : [];
-  if (!req.length) return false;
-  var anyMode = String(matchMode) === 'any';
-  for (var i = 0; i < req.length; i++) {
-    var rq = req[i] || {};
-    var minQ = Number(rq.min_qty || 1); if (minQ <= 0) minQ = 1;
-    var totalQ = 0;
-    for (var j = 0; j < ctx.items.length; j++) {
-      var item = ctx.items[j];
-      var same = String(item.product_id) === String(rq.product_id)
-              && (!isVariant || String(item.variant_key || '') === String(rq.variant_key || ''));
-      if (same) totalQ += Number(item.qty || 0);
-    }
-    var met = totalQ >= minQ;
-    if (anyMode) { if (met) return true; }   // any: first satisfied entry qualifies
-    else { if (!met) return false; }         // all: any unmet entry disqualifies
-  }
-  return anyMode ? false : true;
+  var type = isVariant ? 'required_variants' : 'required_products';
+  var json = { match_mode: matchMode };
+  json[type] = req;
+  var condition = _legacyConditionToItems_(type, json);
+  return _itemRefsRequiredMet_(condition.condition_json.required_items, condition.condition_json.match_mode, ctx);
 }
 
 // Centralized cart pricing pipeline shared by submitOrderRpc and the eligibility preview.
@@ -4747,14 +5680,38 @@ function publicPromoSummary_(p) {
 
 /* ---------- Promotion RPCs ---------- */
 
+function _promotionStaleRefs_(promo, prodMap) {
+  var warnings = [];
+  var target = _legacyTargetToItems_(promo.target_type, promo.target);
+  var condition = _legacyConditionToItems_(promo.condition_type, promo.condition_json);
+  var groups = [
+    { refs: target.target, kind: 'สินค้าเป้าหมาย' },
+    { refs: condition.condition_json.required_items || [], kind: 'สินค้าเงื่อนไข' }
+  ];
+  for (var g = 0; g < groups.length; g++) {
+    for (var i = 0; i < groups[g].refs.length; i++) {
+      var ref = groups[g].refs[i];
+      var prod = Object.prototype.hasOwnProperty.call(prodMap, ref.product_id) ? prodMap[ref.product_id] : null;
+      if (!prod) {
+        warnings.push(groups[g].kind + ' รหัส ' + ref.product_id + ' ไม่มีอยู่แล้ว');
+      } else if (ref.variant_key && (!(prod.variants || []).length || enumerateVariantKeys_(prod).indexOf(ref.variant_key) < 0)) {
+        warnings.push('ตัวเลือก "' + _variantKeyLabel_(ref.variant_key) + '" ของ "' + String(prod.title || ref.product_id) + '" ใน' + groups[g].kind + ' ไม่มีอยู่แล้ว');
+      }
+    }
+  }
+  return warnings;
+}
+
 function listPromotionsRpc(token, opts) {
   if (!requireAdmin_(token)) return { ok: false, error: 'AUTH_REQUIRED' };
   try {
     var promos = listPromotionsFromSheet_(false);
+    var prodMap = {};
+    getSnap_().forEach(function(prod){ prodMap[String(prod.id)] = prod; });
     var now = new Date();
     var withStatus = promos.map(function(p){
       var statusInput = { enabled: p.enabled ? 'TRUE' : 'FALSE', starts_at: p.starts_at, ends_at: p.ends_at, no_end_date: p.no_end_date, deleted_at: p.deleted_at };
-      return Object.assign({}, p, { status: getPromotionStatus_(statusInput, now) });
+      return Object.assign({}, p, { status: getPromotionStatus_(statusInput, now), validation_warnings: _promotionStaleRefs_(p, prodMap) });
     });
     var q = opts && opts.q ? String(opts.q).toLowerCase() : '';
     var statusFilter = opts && opts.status ? String(opts.status) : 'all';
@@ -4776,7 +5733,9 @@ function getPromotionRpc(token, promotionId) {
     var promos = listPromotionsFromSheet_(false);
     var match = promos.filter(function(p){ return String(p.promotion_id) === String(promotionId); })[0];
     if (!match) return { ok: false, error: 'ไม่พบโปรโมชั่น' };
-    return { ok: true, promotion: match };
+    var prodMap = {};
+    getSnap_().forEach(function(prod){ prodMap[String(prod.id)] = prod; });
+    return { ok: true, promotion: Object.assign({}, match, { validation_warnings: _promotionStaleRefs_(match, prodMap) }) };
   } catch(err) { return { ok: false, error: String(err) }; }
 }
 
@@ -4848,6 +5807,8 @@ function updatePromotionRpc(token, promotionId, payload) {
     var existing = rowToPromotion_(row);
 
     var merged = Object.assign({}, existing, payload || {});
+    var patchCondType = _conditionTypeForPatch_(payload);
+    if (patchCondType) merged.condition_type = patchCondType;
     var v = validatePromotionPayload_(merged, true);
     if (!v.ok) return v;
     var p = v.value;
@@ -5121,9 +6082,6 @@ function resolveServerVariantSelection_(product, rawSelection) {
     }
   }
 
-  var basePrice = Number((product || {}).price || 0);
-  var variantPrice = null;
-  var variantWeight = null;
   var variantImgFileId = '';
   var variantImgUrl = '';
   var selected = {};
@@ -5145,16 +6103,14 @@ function resolveServerVariantSelection_(product, rawSelection) {
 
     selected[name] = option.label;
     infoParts.push(name + ': ' + option.label);
-    // Preserve the established checkout semantics for valid multi-group products.
-    if (option.price !== undefined) variantPrice = Number(option.price);
-    else if (option.delta !== undefined) variantPrice = basePrice + Number(option.delta || 0);
-    if (Number(option.weight_grams) > 0) variantWeight = Number(option.weight_grams);
     if (!variantImgFileId && option.image_file_id) variantImgFileId = option.image_file_id;
     if (!variantImgUrl && option.image) variantImgUrl = option.image;
   }
 
-  var rawUnitPrice = variantPrice !== null ? variantPrice : basePrice;
-  var itemWeight = variantWeight !== null ? variantWeight : Number((product || {}).weight_grams || 0);
+  // Price (set/add groups + SKU override) and weight (SKU → option → product)
+  // come from the shared resolvers so checkout, previews and snapshot agree.
+  var rawUnitPrice = computeVariantUnitPrice_(product, selected);
+  var itemWeight = resolveVariantSku_(product, selected).weight_grams;
   var itemImgFileId = variantImgFileId || (product || {}).image_drive_file_id || '';
   var itemImgUrl = variantImgFileId
     ? (variantImgUrl || (product || {}).image_url || '')
@@ -5198,9 +6154,13 @@ function normalizeOrderCart_(rawItems, productMap) {
     if (!product) return { ok:false, error:'PRODUCT_NOT_FOUND', item_index:i, product_id:productId };
     var variantR = resolveServerVariantSelection_(product, raw.selected_variants);
     if (!variantR.ok) {
+      // Usually a stale cart (groups/options changed after add-to-cart): return the
+      // exact line identity so the storefront can offer to remove it.
       return {
         ok:false, error:variantR.error, item_index:i, product_id:productId,
-        variant_group:variantR.variant_group || ''
+        variant_group:variantR.variant_group || '',
+        title:String(product.title || productId),
+        selected_variants:_isPlainObject_(raw.selected_variants) ? raw.selected_variants : {}
       };
     }
 
@@ -5303,6 +6263,9 @@ function submitOrderRpc(payload) {
   // Never persisted to the order — used only for the activity log event.
   var __logCtx = sanitizeClientLogContext_(payload && payload.client_log_context);
   var __finishTimings = function(result) {
+    // Expose req_id on failures so the storefront can show it as a reference
+    // that matches the '[OREQ-…]' lines in Logger.
+    try { if (result && typeof result === 'object' && !result.ok) result.req_id = __reqId; } catch(_) {}
     try {
       __t('return');
       Logger.log('[' + __reqId + '] submitOrderRpc timings (total ' + (Date.now() - __t0) + 'ms): ' + JSON.stringify(__timings));
@@ -5744,8 +6707,7 @@ function submitOrderRpc(payload) {
     // to exactly one draft. Per-draft evaluation would duplicate gifts on split
     // shipping (e.g. a min_subtotal rule firing on every draft whose subtotal
     // individually clears the threshold). Allocation rule:
-    //   required_variants  → first draft containing the source (product_id + variant_key)
-    //   required_products  → first draft containing the source product
+    //   required_items (including legacy required types) → first draft matching any source item
     //   min_subtotal / other → drafts[0]
     drafts.forEach(function(d){ d.giftCandidates = []; });
     try {
@@ -5761,27 +6723,17 @@ function submitOrderRpc(payload) {
       var awarded = evaluateGiftRulesForCart_(cartCtx, submitNow) || [];
       awarded.forEach(function(c) {
         var rule = c.rule || {};
-        var cj = rule.condition_json || {};
+        var condition = _legacyConditionToItems_(rule.condition_type, rule.condition_json);
         var targetIdx = -1;
-        if (rule.condition_type === 'required_variants') {
-          var rvs = cj.required_variants || [];
-          for (var rvi = 0; rvi < rvs.length && targetIdx < 0; rvi++) {
-            var rv = rvs[rvi];
-            for (var di = 0; di < drafts.length; di++) {
-              var hit = drafts[di].items.some(function(it) {
-                return String(it.product_id) === String(rv.product_id)
-                    && String(it.variant_key || '') === String(rv.variant_key || '');
-              });
-              if (hit) { targetIdx = di; break; }
-            }
-          }
-        } else if (rule.condition_type === 'required_products') {
-          var rps = cj.required_products || [];
-          for (var rpi = 0; rpi < rps.length && targetIdx < 0; rpi++) {
-            var rp = rps[rpi];
-            for (var dj = 0; dj < drafts.length; dj++) {
-              if (drafts[dj].items.some(function(it){ return String(it.product_id) === String(rp.product_id); })) {
-                targetIdx = dj; break;
+        if (condition.condition_type === 'required_items') {
+          var refs = condition.condition_json.required_items;
+          for (var di = 0; di < drafts.length && targetIdx < 0; di++) {
+            var draftItems = drafts[di].items || [];
+            for (var ii = 0; ii < draftItems.length && targetIdx < 0; ii++) {
+              for (var ri = 0; ri < refs.length; ri++) {
+                if (_itemRefMatches_(refs[ri], draftItems[ii].product_id, draftItems[ii].variant_key)) {
+                  targetIdx = di; break;
+                }
               }
             }
           }
@@ -5844,12 +6796,12 @@ function submitOrderRpc(payload) {
       var prodSh = sheetProd_();
       var prodLastRow = prodSh.getLastRow();
       var prodSheetData = prodLastRow >= 2
-        ? prodSh.getRange(2, 1, prodLastRow - 1, 15).getValues()
+        ? prodSh.getRange(2, 1, prodLastRow - 1, PROD_COL_VARIANT_SKUS).getValues()
         : [];
       var prodIdToIdx = {};
       for (var pi = 0; pi < prodSheetData.length; pi++) prodIdToIdx[String(prodSheetData[pi][0])] = pi;
 
-      // Map: pid → { rowNo, prodStock, variants(parsed), origVariantsJson, origProdStockCell }
+      // Map: pid → { rowNo, prodStock, variants(parsed), skus, origVariantsJson, origProdStockCell, origSkusCell }
       var neededProdIds = {};
       drafts.forEach(function(d){ d.items.forEach(function(it){ neededProdIds[String(it.product_id)] = true; }); });
       var prodStockMap = {};
@@ -5863,8 +6815,10 @@ function submitOrderRpc(payload) {
           rowNo: idx + 2,
           prodStock: (function(){ var x=Number(row[14]); return isNaN(x)?-1:x; })(),
           variants: parsedVars,
+          skus: _parseVariantSkusCell_(row[PROD_COL_VARIANT_SKUS - 1]),
           origVariantsJson: String(row[10] || '[]'),
           origProdStockCell: row[14],
+          origSkusCell: String(row[PROD_COL_VARIANT_SKUS - 1] || ''),
           touched: false
         };
       });
@@ -5876,51 +6830,41 @@ function submitOrderRpc(payload) {
       // Otherwise two lines that are each individually within stock (e.g. qty 3 + qty 3
       // against stock 3) would both pass this check independently even though their combined
       // demand oversells the product.
-      var pendingDeducts = []; // {pid, type, gIdx, oIdx, qty}
-      var requestedSoFar = {}; // stockKey -> cumulative qty requested so far in this submit
+      var pendingDeducts = []; // {pid, target, qty}
+      var requestedSoFar = {}; // stock target id -> cumulative qty requested so far in this submit
       for (var d1 = 0; d1 < drafts.length; d1++) {
-          var dr = drafts[d1];
-          for (var i1 = 0; i1 < dr.items.length; i1++) {
-            var it = dr.items[i1];
-            var pinfo = prodStockMap[String(it.product_id)];
-            if (!pinfo) {
-              __t('stock_product_missing');
-              return __finishTimings({
-                ok:false, error:'PRODUCT_NOT_FOUND', product_id:String(it.product_id)
-              });
-            }
-            // Revalidate against the fresh sheet row while holding the lock. A product or
-            // variant edit between prepare and commit must never fall back to product stock.
-            var freshVariant = resolveServerVariantSelection_(
-              { id:it.product_id, price:it.unit_base_price, variants:pinfo.variants },
-              it.selected_variants
-            );
-            if (!freshVariant.ok) {
-              __t('stock_variant_changed');
-              return __finishTimings({
-                ok:false, error:freshVariant.error, product_id:String(it.product_id),
-                variant_group:freshVariant.variant_group || ''
-              });
-            }
-            var sel = freshVariant.selected_variants;
-            var effStock = pinfo.prodStock;
-            var matchedG = -1, matchedO = -1;
-          for (var gi2 = 0; gi2 < pinfo.variants.length; gi2++) {
-            var sg = pinfo.variants[gi2];
-            var chosen = sel[sg.name];
-            if (!chosen) continue;
-            for (var oi2 = 0; oi2 < (sg.options || []).length; oi2++) {
-                if (sg.options[oi2].label === chosen) {
-                  effStock = sg.options[oi2].stock === undefined ? -1 : Number(sg.options[oi2].stock);
-                  matchedG = gi2; matchedO = oi2;
-                  break;
-              }
-            }
+        var dr = drafts[d1];
+        for (var i1 = 0; i1 < dr.items.length; i1++) {
+          var it = dr.items[i1];
+          var pinfo = prodStockMap[String(it.product_id)];
+          if (!pinfo) {
+            __t('stock_product_missing');
+            return __finishTimings({
+              ok:false, error:'PRODUCT_NOT_FOUND', product_id:String(it.product_id)
+            });
           }
-          var stockKey = String(it.product_id) + '::' + (matchedG >= 0 ? (matchedG + '.' + matchedO) : 'product');
+          // Revalidate against the fresh sheet row while holding the lock. A product or
+          // variant edit between prepare and commit must never fall back to product stock.
+          var freshVariant = resolveServerVariantSelection_(
+            { id:it.product_id, price:it.unit_base_price, variants:pinfo.variants },
+            it.selected_variants
+          );
+          if (!freshVariant.ok) {
+            __t('stock_variant_changed');
+            return __finishTimings({
+              ok:false, error:freshVariant.error, product_id:String(it.product_id),
+              variant_group:freshVariant.variant_group || '',
+              title:it.title || String(it.product_id),
+              selected_variants:it.selected_variants || {}
+            });
+          }
+          // SKU products draw from the combination's own stock; legacy products from
+          // the last selected option (pre-SKU behavior); no-variant products from col 15.
+          var target = _resolveStockTarget_(pinfo, freshVariant.selected_variants);
+          var stockKey = _stockTargetId_(it.product_id, target);
           var cumulativeQty = (requestedSoFar[stockKey] || 0) + it.qty;
           requestedSoFar[stockKey] = cumulativeQty;
-          if (effStock !== -1 && effStock < cumulativeQty) {
+          if (target.effStock !== -1 && target.effStock < cumulativeQty) {
             __t('stock_insufficient');
             return __finishTimings({
               ok:false, error:'STOCK_INSUFFICIENT',
@@ -5929,36 +6873,31 @@ function submitOrderRpc(payload) {
               variant_key: it.variant_key || '',
               selected_variants: it.selected_variants || {},
               requested_qty: cumulativeQty,
-              available_qty: Math.max(0, effStock)
+              available_qty: Math.max(0, target.effStock)
             });
           }
-          pendingDeducts.push({
-            pid: String(it.product_id), type: matchedG >= 0 ? 'variant' : 'product',
-            gIdx: matchedG, oIdx: matchedO, qty: it.qty, eff: effStock
-          });
+          pendingDeducts.push({ pid: String(it.product_id), target: target, qty: it.qty });
         }
       }
 
       // 5c. Apply product stock deductions in-memory, then batched write per touched row
       pendingDeducts.forEach(function(pd) {
-        if (pd.eff === -1) return;
+        if (pd.target.effStock === -1) return;
         var pinfo = prodStockMap[pd.pid];
         if (!pinfo) return;
-        if (pd.type === 'variant') {
-          var curr = Number(pinfo.variants[pd.gIdx].options[pd.oIdx].stock);
-          pinfo.variants[pd.gIdx].options[pd.oIdx].stock = Math.max(0, curr - pd.qty);
-        } else {
-          pinfo.prodStock = Math.max(0, pinfo.prodStock - pd.qty);
-        }
+        // Read the running value so repeated lines on one target deduct cumulatively.
+        var curStock = _getStockTargetValue_(pinfo, pd.target);
+        _setStockTargetValue_(pinfo, pd.target, Math.max(0, curStock - pd.qty));
         pinfo.touched = true;
       });
       Object.keys(prodStockMap).forEach(function(pid) {
         var pinfo = prodStockMap[pid];
         if (!pinfo.touched) return;
-        // One row write covering both stock cells (cols 11 + 15) — note these are non-adjacent
+        // Stock cells: cols 11 (legacy option stock), 15 (product), 21 (SKUs) — non-adjacent
         prodSh.getRange(pinfo.rowNo, 11).setValue(JSON.stringify(pinfo.variants));
         prodSh.getRange(pinfo.rowNo, 15).setValue(pinfo.prodStock);
-        snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants });
+        if (pinfo.skus) prodSh.getRange(pinfo.rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(pinfo.skus));
+        snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants, skus: pinfo.skus });
       });
       __t('stock_done');
 
@@ -6046,7 +6985,8 @@ function submitOrderRpc(payload) {
             JSON.stringify(d2.shippingArr),
             encPii.customer_contact, encryptOrderToken_(d2.token), '', tokenExpiresAt,
             '', '', // tracking_json, fulfillment_shipping_json (set later when shipped)
-            JSON.stringify(d2.orderDiscount || null)
+            JSON.stringify(d2.orderDiscount || null),
+            orderTokenLookupHash_(d2.token)
           ]);
           appendedOrderIds.push(d2.orderId);
         }
@@ -6060,6 +7000,7 @@ function submitOrderRpc(payload) {
               if (!pinfo.touched) return;
               prodSh.getRange(pinfo.rowNo, 11).setValue(pinfo.origVariantsJson);
               prodSh.getRange(pinfo.rowNo, 15).setValue(pinfo.origProdStockCell);
+              prodSh.getRange(pinfo.rowNo, PROD_COL_VARIANT_SKUS).setValue(pinfo.origSkusCell);
             });
             Object.keys(giftStockMap).forEach(function(gid) {
               var ginfo = giftStockMap[gid];
@@ -6412,6 +7353,10 @@ function getOrderByTokenRpc(token) {
     // Never expose internal-only fulfillment fields (reason, changed_by, previous company)
     // to the customer — keep only the customer-safe "will ship via X" subset.
     record.fulfillment_shipping = _customerSafeFulfillment_(record.fulfillment_shipping);
+    // Payment deadline for unpaid orders (auto-cancel), '' when none/feature off.
+    record.payment_due_at = String(record.status || '') === 'unpaid'
+      ? getPaymentDueAtIso_(record.created_at) : '';
+    record.auto_cancelled = _isAutoCancelledOrder_(record);
     enqueueLog_('order.view.token.success', { category:['order'], type:['access'],
       outcome:'success', route:'order-view', rpc:'getOrderByTokenRpc',
       meta:{ order_id_hash: hashForLog_(record.order_id, 'o_') } }, null);
@@ -6433,38 +7378,108 @@ function getOrderStatusByTokenRpc(token) {
 }
 
 // Customer uploads payment slip — auto-advances status to 'paid'
+var SLIP_UPLOAD_NOTE        = 'ลูกค้าอัปโหลดสลิปชำระเงิน';
+var SLIP_UPLOAD_MAX_TOTAL   = 5;    // uploads per order, lifetime
+var SLIP_UPLOAD_RATE_MAX    = 3;    // uploads per order per window
+var SLIP_UPLOAD_RATE_WINDOW = 600;  // seconds
+var RATE_SLIP_UP_PREFIX     = 'RATE_SLIP_UP_';
+
+// Lifetime slip uploads recorded in status history (entries before `kind`
+// existed are recognised by their note).
+function _countSlipUploads_(history) {
+  return (Array.isArray(history) ? history : []).filter(function(h) {
+    return h && (h.kind === 'slip_upload' || h.note === SLIP_UPLOAD_NOTE);
+  }).length;
+}
+
+// Was this order cancelled by the unpaid-expiry sweep (latest history entry)?
+function _isAutoCancelledOrder_(record) {
+  if (!record || String(record.status || '') !== 'cancelled') return false;
+  var hist = Array.isArray(record.status_history) ? record.status_history : [];
+  var last = hist.length ? hist[hist.length - 1] : null;
+  return !!(last && last.status === 'cancelled' && last.auto === true);
+}
+
 function uploadSlipRpc(token, base64, filename, contentType) {
   if (checkRotateLock_()) return { ok:false, error:'ROTATE_LOCK' };
   try {
     if (!base64) return { ok:false, error:'ข้อมูลไม่ครบถ้วน' };
     assertConfig_();
     var vt = validateOrderToken_(token, { scope:'upload_slip', maxRate:10, rateWindow:60 });
-    if (!vt.ok) return { ok:false, error:vt.error };
+    if (!vt.ok) return { ok:false, error:vt.error, code:vt.code };
     const sh = vt.sh;
-    const rowNo = vt.rowNo;
-    const statusColIdx = ORDER_COLS.indexOf('status') + 1;
-    const slipFolderId = getFolderIdCached_(FOLDER_SLIP);
     const orderId = vt.record.order_id || '';
-    const slipFilename = (orderId || ('slip-' + Date.now())) + '.jpg';
+    if (!orderId) return { ok:false, error:'ไม่พบคำสั่งซื้อ' };
+
+    // Every valid-token upload counts (validateOrderToken_ only rate-limits bad
+    // tokens), and each order has a lifetime cap — together they bound how much
+    // Drive storage one order (or a script holding its link) can consume.
+    if (_countSlipUploads_(vt.record.status_history) >= SLIP_UPLOAD_MAX_TOTAL) {
+      return { ok:false, error:'อัปโหลดสลิปครบจำนวนที่กำหนดแล้ว กรุณาติดต่อร้านค้า', code:'SLIP_LIMIT' };
+    }
+    var rateKey = RATE_SLIP_UP_PREFIX + orderId;
+    var rl = checkRateLimit_(rateKey, SLIP_UPLOAD_RATE_MAX, SLIP_UPLOAD_RATE_WINDOW);
+    if (rl.blocked) {
+      return { ok:false, error:'อัปโหลดสลิปบ่อยเกินไป กรุณารอ ' + Math.ceil(rl.waitSeconds / 60) + ' นาทีแล้วลองใหม่', code:'RATE_LIMITED' };
+    }
+    recordFailedAttempt_(rateKey, SLIP_UPLOAD_RATE_MAX, SLIP_UPLOAD_RATE_WINDOW);
+
+    // Drive upload is slow — do it before taking the lock.
+    const slipFolderId = getFolderIdCached_(FOLDER_SLIP);
     var fileId;
     try {
-      fileId = uploadValidatedImage_(base64, slipFilename, contentType || 'image/jpeg',
+      fileId = uploadValidatedImage_(base64, orderId + '.jpg', contentType || 'image/jpeg',
         slipFolderId, false, { maxBytes: 5*1024*1024, allowGif: false });
     } catch(uploadErr) {
       return { ok:false, error:String(uploadErr) };
     }
-    const slipColIdx  = ORDER_COLS.indexOf('slip_drive_file_id') + 1;
-    const histColIdx  = ORDER_COLS.indexOf('status_history_json') + 1;
-    const updColIdx   = ORDER_COLS.indexOf('updated_at') + 1;
-    const now = nowISO_();
-    const histRaw = sh.getRange(rowNo, histColIdx).getValue();
-    var history = [];
-    try { history = JSON.parse(String(histRaw||'[]')); } catch(_) { history = []; }
-    history.push({ status:'paid', timestamp:now, note:'ลูกค้าอัปโหลดสลิปชำระเงิน' });
-    sh.getRange(rowNo, slipColIdx).setValue(fileId);
-    sh.getRange(rowNo, statusColIdx).setValue('paid');
-    sh.getRange(rowNo, updColIdx).setValue(now);
-    sh.getRange(rowNo, histColIdx).setValue(JSON.stringify(history));
+
+    const idColIdx     = ORDER_COLS.indexOf('order_id') + 1;
+    const statusColIdx = ORDER_COLS.indexOf('status') + 1;
+    const slipColIdx   = ORDER_COLS.indexOf('slip_drive_file_id') + 1;
+    const histColIdx   = ORDER_COLS.indexOf('status_history_json') + 1;
+    const updColIdx    = ORDER_COLS.indexOf('updated_at') + 1;
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) { deleteDriveFileSafe_(fileId); return { ok:false, error:'SERVER_BUSY' }; }
+    var oldSlipId = '';
+    try {
+      // Re-locate + re-check under the lock: the unpaid-expiry sweep or an admin
+      // may have changed the order while the file was uploading.
+      var rowNo = vt.rowNo;
+      if (String(sh.getRange(rowNo, idColIdx).getValue() || '') !== orderId) {
+        var n = sh.getLastRow();
+        var ids = n >= 2 ? sh.getRange(2, idColIdx, n - 1, 1).getValues() : [];
+        rowNo = -1;
+        for (var i = 0; i < ids.length; i++) { if (String(ids[i][0]) === orderId) { rowNo = i + 2; break; } }
+        if (rowNo < 0) { deleteDriveFileSafe_(fileId); return { ok:false, error:'ไม่พบคำสั่งซื้อ' }; }
+      }
+      var status = String(sh.getRange(rowNo, statusColIdx).getValue() || '').toLowerCase();
+      var history;
+      try { history = JSON.parse(String(sh.getRange(rowNo, histColIdx).getValue() || '[]')); } catch(_) { history = []; }
+      if (!Array.isArray(history)) history = [];
+      if (status !== 'unpaid' && status !== 'paid') {
+        deleteDriveFileSafe_(fileId);
+        if (_isAutoCancelledOrder_({ status: status, status_history: history })) {
+          return { ok:false, error:'คำสั่งซื้อหมดเวลาชำระเงินแล้ว กรุณาติดต่อร้านค้า', code:'ORDER_EXPIRED' };
+        }
+        return { ok:false, error:'ไม่สามารถอัปโหลดสลิปได้ เนื่องจากคำสั่งซื้อนี้ถูกดำเนินการแล้ว', code:'STATUS_LOCKED' };
+      }
+      if (_countSlipUploads_(history) >= SLIP_UPLOAD_MAX_TOTAL) {
+        deleteDriveFileSafe_(fileId);
+        return { ok:false, error:'อัปโหลดสลิปครบจำนวนที่กำหนดแล้ว กรุณาติดต่อร้านค้า', code:'SLIP_LIMIT' };
+      }
+      oldSlipId = String(sh.getRange(rowNo, slipColIdx).getValue() || '');
+      const now = nowISO_();
+      history.push({ status:'paid', timestamp:now, note:SLIP_UPLOAD_NOTE, kind:'slip_upload' });
+      sh.getRange(rowNo, slipColIdx).setValue(fileId);
+      sh.getRange(rowNo, statusColIdx).setValue('paid');
+      sh.getRange(rowNo, updColIdx).setValue(now);
+      sh.getRange(rowNo, histColIdx).setValue(JSON.stringify(history));
+    } finally {
+      try { lock.releaseLock(); } catch(_) {}
+    }
+    // Replaced slip → trash the old file so re-uploads don't accumulate.
+    if (oldSlipId && oldSlipId !== fileId) deleteDriveFileSafe_(oldSlipId);
     enqueueLog_('order.payment.slip.upload', { category:['order'], type:['change'],
       outcome:'success', route:'order-view', rpc:'uploadSlipRpc',
       meta:{ order_id_hash: hashForLog_(orderId, 'o_'), has_slip:true, order_status:'paid' } }, null);
@@ -6509,28 +7524,6 @@ function _collectOrderStockLines_(items) {
   return { products: products, gifts: gifts };
 }
 
-// Resolve which stock cell a product line draws from. Mirrors submitOrderRpc's
-// variant matching exactly so restore/deduct stays symmetric with checkout.
-// pinfo = { prodStock, variants }. Returns { type, gIdx, oIdx, effStock }.
-function _resolveItemStockTarget_(pinfo, selectedVariants) {
-  var sel = selectedVariants || {};
-  var effStock = pinfo.prodStock;
-  var matchedG = -1, matchedO = -1;
-  for (var gi = 0; gi < (pinfo.variants || []).length; gi++) {
-    var sg = pinfo.variants[gi];
-    var chosen = sel[sg.name];
-    if (!chosen) continue;
-    for (var oi = 0; oi < (sg.options || []).length; oi++) {
-      if (sg.options[oi].label === chosen && sg.options[oi].stock !== undefined) {
-        effStock = Number(sg.options[oi].stock);
-        matchedG = gi; matchedO = oi;
-        break;
-      }
-    }
-  }
-  return { type: matchedG >= 0 ? 'variant' : 'product', gIdx: matchedG, oIdx: matchedO, effStock: effStock };
-}
-
 // Apply a stock change for one order's lines. CALLER MUST HOLD THE SCRIPT LOCK.
 // direction: 'deduct' (all-or-nothing; pre-checks every line) | 'restore'.
 // Returns { ok:true, snapshotUpdates:[...] } or, for deduct only,
@@ -6542,7 +7535,7 @@ function _changeOrderStock_(items, direction) {
   // ---- products ----
   var prodSh = sheetProd_();
   var prodLastRow = prodSh.getLastRow();
-  var prodSheetData = prodLastRow >= 2 ? prodSh.getRange(2, 1, prodLastRow - 1, 15).getValues() : [];
+  var prodSheetData = prodLastRow >= 2 ? prodSh.getRange(2, 1, prodLastRow - 1, PROD_COL_VARIANT_SKUS).getValues() : [];
   var prodIdToIdx = {};
   for (var pi = 0; pi < prodSheetData.length; pi++) prodIdToIdx[String(prodSheetData[pi][0])] = pi;
 
@@ -6558,20 +7551,25 @@ function _changeOrderStock_(items, direction) {
       rowNo: idx + 2,
       prodStock: (function(){ var x = Number(row[14]); return isNaN(x) ? -1 : x; })(),
       variants: parsedVars,
+      skus: _parseVariantSkusCell_(row[PROD_COL_VARIANT_SKUS - 1]),
       touched: false
     };
   });
 
   // Aggregate per stock target so repeated lines on the same variant net correctly.
-  var prodTargets = {}; // key -> { pid, type, gIdx, oIdx, cur, need, title }
+  var prodTargets = {}; // key -> { pid, target, cur, need, title }
   lines.products.forEach(function(ln) {
     var pinfo = prodStockMap[ln.product_id];
     if (!pinfo) return; // vanished product — nothing to track
-    var t = _resolveItemStockTarget_(pinfo, ln.selected_variants);
+    // Same resolver as submitOrderRpc's commit, so deduct/restore stay symmetric.
+    var t = _resolveStockTarget_(pinfo, ln.selected_variants);
     if (t.effStock === -1) return; // unlimited — skip both directions
-    var key = t.type === 'variant' ? (ln.product_id + '|' + t.gIdx + '|' + t.oIdx) : (ln.product_id + '|__prod__');
+    // A SKU product line whose combination no longer exists (option renamed or
+    // removed) has nothing to restore into; never invent a new SKU for it.
+    if (t.type === 'sku' && !(pinfo.skus && Object.prototype.hasOwnProperty.call(pinfo.skus, t.key))) return;
+    var key = _stockTargetId_(ln.product_id, t);
     if (!prodTargets[key]) {
-      prodTargets[key] = { pid: ln.product_id, type: t.type, gIdx: t.gIdx, oIdx: t.oIdx, cur: t.effStock, need: 0, title: ln.title };
+      prodTargets[key] = { pid: ln.product_id, target: t, cur: t.effStock, need: 0, title: ln.title };
     }
     prodTargets[key].need += ln.qty;
   });
@@ -6630,11 +7628,7 @@ function _changeOrderStock_(items, direction) {
     var pinfo = prodStockMap[t.pid];
     if (!pinfo) return;
     var next = direction === 'deduct' ? Math.max(0, t.cur - t.need) : (t.cur + t.need);
-    if (t.type === 'variant') {
-      pinfo.variants[t.gIdx].options[t.oIdx].stock = next;
-    } else {
-      pinfo.prodStock = next;
-    }
+    _setStockTargetValue_(pinfo, t.target, next);
     pinfo.touched = true;
   });
   Object.keys(prodStockMap).forEach(function(pid) {
@@ -6642,7 +7636,8 @@ function _changeOrderStock_(items, direction) {
     if (!pinfo.touched) return;
     prodSh.getRange(pinfo.rowNo, 11).setValue(JSON.stringify(pinfo.variants));
     prodSh.getRange(pinfo.rowNo, 15).setValue(pinfo.prodStock);
-    snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants });
+    if (pinfo.skus) prodSh.getRange(pinfo.rowNo, PROD_COL_VARIANT_SKUS).setValue(JSON.stringify(pinfo.skus));
+    snapshotUpdates.push({ product_id: pid, prodStock: pinfo.prodStock, variants: pinfo.variants, skus: pinfo.skus });
   });
 
   // ---- apply gift writes ----
@@ -7561,7 +8556,9 @@ function validateSessionRpc(token) {
 
 function logoutRpc(token) {
   try {
-    if (token) {
+    // Only a valid session may end itself — without this check anyone who knew
+    // a userId could call logoutRpc('<userId>.x') and kick that admin out.
+    if (token && getSession_(token)) {
       var dot = token.indexOf('.');
       if (dot > 0) {
         var userId = token.slice(0, dot);
@@ -7666,6 +8663,10 @@ function userUpdateRpc(token, id, patch) {
       var hash = hashPasswordV2_(String(p.password), salt);
       sh.getRange(rowNo,3).setValue(hash);
       sh.getRange(rowNo,4).setValue(salt);
+      // A password change revokes the user's existing session (e.g. a leaked token).
+      var _targetId = String(rows[rowNo-2][0]);
+      try { setUserSessionKey_(_targetId, ''); } catch(_) {}
+      CacheService.getScriptCache().remove(SESS_PREFIX + _targetId);
     }
     if (p.otp_required !== undefined) sh.getRange(rowNo,6).setValue(!!p.otp_required);
     sh.getRange(rowNo,8).setValue(now);
@@ -7836,15 +8837,20 @@ function _getScheduleStatus_(enabled, startsAt, endsAt, noEndDate, now) {
  * PRODUCT SALE WINDOW
  * ============================================================ */
 
+function _productSortPrice_(p) {
+  var m = Number(p && p.min_price);
+  return isFinite(m) && m > 0 ? m : Number(p && p.price || 0);
+}
+
 function _isProductPublishable_(product) {
   if (!product) return { ok: false, reason: 'missing' };
   if (!product.title || !String(product.title).trim()) return { ok: false, reason: 'no_title' };
   var basePriceOk = Number(product.price) > 0;
   var variantsOk = false;
   if (Array.isArray(product.variants) && product.variants.length) {
-    variantsOk = product.variants.every(function(g){
-      return (g.options || []).every(function(o){ return Number(o.price) > 0; });
-    });
+    // 'add' options may legitimately be 0 — what matters is that every
+    // purchasable combination has a positive unit price.
+    variantsOk = deriveVariantProductPrice_(product.variants, product.price, product.variant_skus) !== null;
   }
   if (!basePriceOk && !variantsOk) return { ok: false, reason: 'no_price' };
   if (product.sale_mode !== 'disabled') {
@@ -8052,7 +9058,7 @@ function _giftRuleContractErrors_(rule, context) {
 
   var type = String((rule || {}).condition_type || '');
   var cj = (rule && rule.condition_json && typeof rule.condition_json === 'object') ? rule.condition_json : {};
-  if (['min_subtotal','required_products','required_variants'].indexOf(type) < 0) {
+  if (['min_subtotal','required_items','required_products','required_variants'].indexOf(type) < 0) {
     errors.push('GIFT_CONDITION_TYPE_INVALID');
   }
   if (!_giftIsPositiveInteger_((rule || {}).gift_qty)) errors.push('GIFT_QTY_MUST_BE_POSITIVE_INTEGER');
@@ -8088,6 +9094,27 @@ function _giftRuleContractErrors_(rule, context) {
         }
         if (seen[identity]) errors.push(type === 'required_products' ? 'REQUIRED_PRODUCT_DUPLICATE:' + identity : 'REQUIRED_VARIANT_DUPLICATE:' + identity);
         seen[identity] = true;
+      }
+    }
+  }
+  if (type === 'required_items') {
+    var itemRefs = cj.required_items;
+    if (!Array.isArray(itemRefs) || !itemRefs.length) {
+      errors.push('REQUIRED_ITEMS_EMPTY');
+    } else {
+      var seenItems = {};
+      for (var ri = 0; ri < itemRefs.length; ri++) {
+        var item = itemRefs[ri] || {};
+        var itemId = String(item.product_id || '');
+        var itemKey = String(item.variant_key || '');
+        var itemProd = ctx.productMap[itemId];
+        if (!_giftIsPositiveInteger_(item.min_qty)) errors.push('REQUIRED_ITEM_MIN_QTY_MUST_BE_POSITIVE_INTEGER:' + ri);
+        if (!itemProd) errors.push('REQUIRED_ITEM_PRODUCT_NOT_FOUND:' + itemId);
+        if (itemKey && itemProd && (!(itemProd.variants || []).length || enumerateVariantKeys_(itemProd).indexOf(itemKey) < 0))
+          errors.push('REQUIRED_ITEM_VARIANT_KEY_INVALID:' + itemId + ':' + itemKey);
+        var itemIdentity = itemId + '|' + itemKey;
+        if (seenItems[itemIdentity]) errors.push('REQUIRED_ITEM_DUPLICATE:' + itemIdentity);
+        seenItems[itemIdentity] = true;
       }
     }
   }
@@ -8176,6 +9203,12 @@ function formatGiftConditionSummary_(rule) {
       ? 'ซื้อรุ่น/ตัวเลือกที่กำหนดอย่างใดอย่างหนึ่ง (จาก ' + arr2.length + ' รายการ)'
       : 'ซื้อรุ่น/ตัวเลือกที่กำหนดครบ ' + arr2.length + ' รายการ';
   }
+  if (rule.condition_type === 'required_items') {
+    var arr3 = cj.required_items || [];
+    return cj.match_mode === 'any'
+      ? 'ซื้อสินค้าที่กำหนดอย่างใดอย่างหนึ่ง (จาก ' + arr3.length + ' รายการ)'
+      : 'ซื้อสินค้าที่กำหนดครบทั้ง ' + arr3.length + ' รายการ';
+  }
   return '';
 }
 
@@ -8231,6 +9264,23 @@ function formatGiftConditionDetails_(rule, prodMap) {
     });
   }
 
+  if (rule.condition_type === 'required_items') {
+    (cj.required_items || []).forEach(function(rq) {
+      var media = productMedia(rq.product_id);
+      var key = String(rq.variant_key || '');
+      var detail = {
+        type: key ? 'variant' : 'product',
+        product_id: String(rq.product_id || ''),
+        title: productTitle(rq.product_id),
+        qty: Number(rq.min_qty || 1),
+        image_url: media.image_url,
+        image_drive_file_id: media.image_drive_file_id
+      };
+      if (key) detail.variant_key = key;
+      out.push(detail);
+    });
+  }
+
   return out;
 }
 
@@ -8249,52 +9299,24 @@ function evaluateMinSubtotalGiftRule_(rule, ctx) {
 }
 
 function evaluateRequiredProductsGiftRule_(rule, ctx) {
-  var cj = rule.condition_json || {};
-  var req = cj.required_products || [];
-  if (!req.length) return 0;
-  // match_mode 'all' (default): every entry must be met; multiplier = lowest (min) completed rounds.
-  // match_mode 'any': at least one entry must be met; multiplier = SUM of completed rounds across
-  // every qualifying entry (entries with 0 completed rounds contribute nothing).
-  var anyMode = cj.match_mode === 'any';
-  var mult = anyMode ? 0 : Infinity;
-  for (var i = 0; i < req.length; i++) {
-    var rq = req[i];
-    var minQ = Number(rq.min_qty || 1);
-    if (minQ <= 0) minQ = 1;
-    var totalQ = 0;
-    for (var j = 0; j < ctx.items.length; j++) {
-      if (String(ctx.items[j].product_id) === String(rq.product_id)) totalQ += Number(ctx.items[j].qty || 0);
-    }
-    var times = Math.floor(totalQ / minQ);
-    if (anyMode) {
-      mult += times;                      // sum completed rounds from all qualifying entries
-    } else {
-      if (times < 1) return 0;            // any unmet entry disqualifies the rule
-      if (times < mult) mult = times;     // lowest completed multiplier wins
-    }
-  }
-  if (anyMode) return mult;               // 0 = no entry qualified
-  return mult === Infinity ? 0 : mult;
+  return evaluateRequiredItemsGiftRule_(rule, ctx);
 }
 
 function evaluateRequiredVariantsGiftRule_(rule, ctx) {
-  var cj = rule.condition_json || {};
-  var req = cj.required_variants || [];
-  if (!req.length) return 0;
-  var anyMode = cj.match_mode === 'any';
+  return evaluateRequiredItemsGiftRule_(rule, ctx);
+}
+
+function evaluateRequiredItemsGiftRule_(rule, ctx) {
+  var condition = _legacyConditionToItems_(rule.condition_type, rule.condition_json);
+  var refs = condition.condition_json.required_items || [];
+  if (!refs.length) return 0;
+  var anyMode = condition.condition_json.match_mode === 'any';
   var mult = anyMode ? 0 : Infinity;
-  for (var i = 0; i < req.length; i++) {
-    var rq = req[i];
-    var minQ = Number(rq.min_qty || 1);
+  for (var i = 0; i < refs.length; i++) {
+    var ref = refs[i];
+    var minQ = Number(ref.min_qty || 1);
     if (minQ <= 0) minQ = 1;
-    var totalQ = 0;
-    for (var j = 0; j < ctx.items.length; j++) {
-      if (String(ctx.items[j].product_id) === String(rq.product_id)
-          && String(ctx.items[j].variant_key || '') === String(rq.variant_key || '')) {
-        totalQ += Number(ctx.items[j].qty || 0);
-      }
-    }
-    var times = Math.floor(totalQ / minQ);
+    var times = Math.floor(_itemRefQty_(ref, ctx.items) / minQ);
     if (anyMode) {
       mult += times;
     } else {
@@ -8302,15 +9324,14 @@ function evaluateRequiredVariantsGiftRule_(rule, ctx) {
       if (times < mult) mult = times;
     }
   }
-  if (anyMode) return mult;
-  return mult === Infinity ? 0 : mult;
+  return anyMode ? mult : mult === Infinity ? 0 : mult;
 }
 
 // Returns the completed-threshold multiplier (0 = not eligible).
 function evaluateGiftRule_(rule, ctx, now) {
   if (rule.condition_type === 'min_subtotal') return evaluateMinSubtotalGiftRule_(rule, ctx);
-  if (rule.condition_type === 'required_products') return evaluateRequiredProductsGiftRule_(rule, ctx);
-  if (rule.condition_type === 'required_variants') return evaluateRequiredVariantsGiftRule_(rule, ctx);
+  if (rule.condition_type === 'required_products' || rule.condition_type === 'required_variants'
+      || rule.condition_type === 'required_items') return evaluateRequiredItemsGiftRule_(rule, ctx);
   return 0;
 }
 
@@ -8581,7 +9602,7 @@ function _validateGiftRulePayload_(p, isUpdate) {
     try { cj = JSON.parse(cj); } catch(_) { return { ok:false, error:'GIFT_CONDITION_JSON_INVALID' }; }
   }
   if (!cj || typeof cj !== 'object' || Array.isArray(cj)) cj = {};
-  if (p.condition_type === 'required_products' || p.condition_type === 'required_variants') {
+  if (p.condition_type === 'required_products' || p.condition_type === 'required_variants' || p.condition_type === 'required_items') {
     cj.match_mode = cj.match_mode === 'any' ? 'any' : 'all';
   }
   p.condition_json = cj;
@@ -8593,15 +9614,14 @@ function _validateGiftRulePayload_(p, isUpdate) {
   if (p.condition_type === 'min_subtotal') {
     p.condition_json.min_subtotal = Number(p.condition_json.min_subtotal);
   } else {
-    var refKey = p.condition_type === 'required_products' ? 'required_products' : 'required_variants';
-    p.condition_json[refKey] = p.condition_json[refKey].map(function(ref) {
-      var normalized = {
-        product_id: String(ref.product_id || ''),
-        min_qty: Number(ref.min_qty)
-      };
-      if (refKey === 'required_variants') normalized.variant_key = String(ref.variant_key || '');
-      return normalized;
-    });
+    var converted = _legacyConditionToItems_(p.condition_type, p.condition_json);
+    p.condition_type = 'required_items';
+    p.condition_json = {
+      match_mode: converted.condition_json.match_mode,
+      required_items: converted.condition_json.required_items.map(function(ref) {
+        return { product_id: ref.product_id, variant_key: ref.variant_key, min_qty: Number(ref.min_qty) };
+      })
+    };
   }
   if (!isUpdate || p.starts_at !== undefined || p.ends_at !== undefined || p.no_end_date !== undefined) {
     var sw = _normalizeSchedule_({ starts_at: p.starts_at, ends_at: p.ends_at, no_end_date: p.no_end_date });
@@ -8695,6 +9715,8 @@ function updateGiftRuleRpc(token, ruleId, payload) {
     var rowNo = idx + 2;
     var existing = rowToGiftRule_(sh.getRange(rowNo,1,1,18).getValues()[0]);
     var merged = Object.assign({}, existing, payload||{});
+    var patchType = _conditionTypeForPatch_(payload);
+    if (patchType) merged.condition_type = patchType;
     var v = _validateGiftRulePayload_(merged, true);
     if (!v.ok) return v;
     var p = v.value;
@@ -9021,6 +10043,26 @@ function getActiveGiftCampaignsRpc() {
   } catch(err) { return { ok:false, error:String(err), campaigns: [] }; }
 }
 
+function _itemRefsNearMiss_(refs, matchMode, ctxItems, prodMap) {
+  var missing = [];
+  var entries = Array.isArray(refs) ? refs : [];
+  for (var i = 0; i < entries.length; i++) {
+    var ref = entries[i];
+    var productId = String(ref.product_id);
+    var variantKey = String(ref.variant_key || '');
+    var minQty = Number(ref.min_qty || 1);
+    var have = _itemRefQty_(ref, ctxItems);
+    if (have < minQty) {
+      var product = prodMap[productId];
+      missing.push({
+        product_id: productId, title: product ? product.title : productId,
+        variant_key: variantKey, need: minQty - have, have: have, min_qty: minQty
+      });
+    }
+  }
+  return missing.length ? { type: 'required_items', match_mode: matchMode === 'any' ? 'any' : 'all', missing: missing } : null;
+}
+
 // Public — preview gift eligibility for a given cart payload.
 // Reuses backend pricing + gift-rule evaluation. Read-only; never writes.
 // Payload shape mirrors submitOrderRpc.items: [{ product_id, qty, selected_variants }]
@@ -9089,11 +10131,12 @@ function previewGiftEligibilityRpc(cartPayload) {
         stock: gift.stock
       };
       var ruleMatchMode = (rule.condition_json || {}).match_mode === 'any' ? 'any' : 'all';
+      var normalizedCondition = _legacyConditionToItems_(rule.condition_type, rule.condition_json);
       if (matched) {
         eligible.push({
           rule_id: rule.rule_id, rule_name: rule.name,
           starts_at: rule.starts_at || '', ends_at: rule.ends_at || '', no_end_date: !!rule.no_end_date,
-          condition_type: rule.condition_type,
+          condition_type: normalizedCondition.condition_type,
           match_mode: ruleMatchMode,
           condition_summary: formatGiftConditionSummary_(rule),
           condition_details: formatGiftConditionDetails_(rule, prodMap),
@@ -9108,49 +10151,13 @@ function previewGiftEligibilityRpc(cartPayload) {
           if (diff > 0 && minSub > 0) {
             nearInfo = { type: 'min_subtotal', remaining: diff, target: minSub };
           }
-        } else if (rule.condition_type === 'required_products') {
-          var req = (rule.condition_json||{}).required_products || [];
-          var missing = [];
-          for (var rp = 0; rp < req.length; rp++) {
-            var rq = req[rp];
-            var minQ = Number(rq.min_qty || 1);
-            var have = 0;
-            for (var ci = 0; ci < ctxItems.length; ci++) {
-              if (String(ctxItems[ci].product_id) === String(rq.product_id)) have += ctxItems[ci].qty;
-            }
-            if (have < minQ) {
-              var prodForLabel = prodMap[String(rq.product_id)];
-              missing.push({ product_id: String(rq.product_id), title: prodForLabel ? prodForLabel.title : String(rq.product_id), need: minQ - have });
-            }
-          }
-          if (missing.length) nearInfo = { type: 'required_products', missing: missing, match_mode: ruleMatchMode };
-        } else if (rule.condition_type === 'required_variants') {
-          var reqV = (rule.condition_json||{}).required_variants || [];
-          var missingV = [];
-          for (var rv = 0; rv < reqV.length; rv++) {
-            var rqv = reqV[rv];
-            var minQv = Number(rqv.min_qty || 1);
-            var haveV = 0;
-            for (var cj = 0; cj < ctxItems.length; cj++) {
-              if (String(ctxItems[cj].product_id) === String(rqv.product_id)
-                  && String(ctxItems[cj].variant_key||'') === String(rqv.variant_key||'')) haveV += ctxItems[cj].qty;
-            }
-            if (haveV < minQv) {
-              var prodVLbl = prodMap[String(rqv.product_id)];
-              missingV.push({
-                product_id: String(rqv.product_id),
-                title: prodVLbl ? prodVLbl.title : String(rqv.product_id),
-                variant_key: String(rqv.variant_key||''),
-                need: minQv - haveV
-              });
-            }
-          }
-          if (missingV.length) nearInfo = { type: 'required_variants', missing: missingV, match_mode: ruleMatchMode };
+        } else if (normalizedCondition.condition_type === 'required_items') {
+          nearInfo = _itemRefsNearMiss_(normalizedCondition.condition_json.required_items, ruleMatchMode, ctxItems, prodMap);
         }
         near.push({
           rule_id: rule.rule_id, rule_name: rule.name,
           starts_at: rule.starts_at || '', ends_at: rule.ends_at || '', no_end_date: !!rule.no_end_date,
-          condition_type: rule.condition_type,
+          condition_type: normalizedCondition.condition_type,
           match_mode: ruleMatchMode,
           gift: giftSummary,
           condition_summary: formatGiftConditionSummary_(rule),
@@ -9168,37 +10175,29 @@ function previewGiftEligibilityRpc(cartPayload) {
 // Describe what a promotion's discount target covers (what RECEIVES the discount),
 // resolving product titles from the snapshot map.
 function _promoTargetDescriptor_(promo, prodMap) {
-  var t = promo.target_type;
-  if (t === 'all') return { target_type: 'all', items: [] };
-  var arr = Array.isArray(promo.target) ? promo.target : [];
-  var items = arr.map(function(x){
+  var normalized = _legacyTargetToItems_(promo.target_type, promo.target);
+  if (normalized.target_type !== 'items') return { target_type: normalized.target_type, items: [] };
+  var items = normalized.target.map(function(x){
     var pr = prodMap[String(x.product_id)];
     return { product_id: String(x.product_id), title: pr ? pr.title : String(x.product_id), variant_key: String(x.variant_key || '') };
   });
-  return { target_type: t, items: items };
+  return { target_type: 'items', items: items };
 }
 
 // Describe a conditional promotion's qualifying condition (what the customer must BUY).
 function _promoConditionDescriptor_(promo, prodMap) {
-  var ct = promo.condition_type;
-  var cj = promo.condition_json || {};
+  var normalized = _legacyConditionToItems_(promo.condition_type, promo.condition_json);
+  var ct = normalized.condition_type;
+  var cj = normalized.condition_json;
   if (ct === 'min_subtotal') {
     return { condition_type: 'min_subtotal', min_subtotal: Number(cj.min_subtotal || 0) };
   }
-  var mm = (cj.match_mode === 'any') ? 'any' : 'all';
-  if (ct === 'required_products') {
-    var rp = (cj.required_products || []).map(function(r){
-      var pr = prodMap[String(r.product_id)];
-      return { product_id: String(r.product_id), title: pr ? pr.title : String(r.product_id), min_qty: Number(r.min_qty || 1) };
-    });
-    return { condition_type: 'required_products', match_mode: mm, required_products: rp };
-  }
-  if (ct === 'required_variants') {
-    var rv = (cj.required_variants || []).map(function(r){
+  if (ct === 'required_items') {
+    var items = cj.required_items.map(function(r){
       var pr = prodMap[String(r.product_id)];
       return { product_id: String(r.product_id), title: pr ? pr.title : String(r.product_id), variant_key: String(r.variant_key || ''), min_qty: Number(r.min_qty || 1) };
     });
-    return { condition_type: 'required_variants', match_mode: mm, required_variants: rv };
+    return { condition_type: 'required_items', match_mode: cj.match_mode, required_items: items };
   }
   return { condition_type: ct || '' };
 }
@@ -9269,12 +10268,13 @@ function previewPromotionEligibilityRpc(cartPayload) {
       if (!_promoIsActive_(promo, now)) continue;
       var cj = promo.condition_json || {};
       var mm = (cj.match_mode === 'any') ? 'any' : 'all';
+      var normalizedCondition = _legacyConditionToItems_(promo.condition_type, promo.condition_json);
       var base = {
         promotion_id: promo.promotion_id, name: promo.name,
         starts_at: promo.starts_at || '', ends_at: promo.ends_at || '', no_end_date: !!promo.no_end_date,
         discount_type: promo.discount_type, discount_value: promo.discount_value,
         discount_scope: promo.discount_scope || 'item',
-        condition_type: promo.condition_type, match_mode: mm,
+        condition_type: normalizedCondition.condition_type, match_mode: mm,
         condition: _promoConditionDescriptor_(promo, prodMap),
         target: _promoTargetDescriptor_(promo, prodMap)
       };
@@ -9311,35 +10311,8 @@ function previewPromotionEligibilityRpc(cartPayload) {
           var minSub = Number(cj.min_subtotal || 0);
           var diff = Math.max(0, minSub - subtotalAfterDirect);
           if (diff > 0 && minSub > 0) nearInfo = { type: 'min_subtotal', remaining: diff, target: minSub };
-        } else if (promo.condition_type === 'required_products') {
-          var reqP = cj.required_products || [];
-          var missP = [];
-          for (var rp2 = 0; rp2 < reqP.length; rp2++) {
-            var rqp = reqP[rp2]; var minQ = Number(rqp.min_qty || 1); var have = 0;
-            for (var ci = 0; ci < ctx.items.length; ci++) {
-              if (String(ctx.items[ci].product_id) === String(rqp.product_id)) have += ctx.items[ci].qty;
-            }
-            if (have < minQ) {
-              var plabel = prodMap[String(rqp.product_id)];
-              missP.push({ product_id: String(rqp.product_id), title: plabel ? plabel.title : String(rqp.product_id), need: minQ - have });
-            }
-          }
-          if (missP.length) nearInfo = { type: 'required_products', missing: missP, match_mode: mm };
-        } else if (promo.condition_type === 'required_variants') {
-          var reqV = cj.required_variants || [];
-          var missV = [];
-          for (var rv2 = 0; rv2 < reqV.length; rv2++) {
-            var rqv = reqV[rv2]; var minQv = Number(rqv.min_qty || 1); var haveV = 0;
-            for (var cj2 = 0; cj2 < ctx.items.length; cj2++) {
-              if (String(ctx.items[cj2].product_id) === String(rqv.product_id)
-                  && String(ctx.items[cj2].variant_key || '') === String(rqv.variant_key || '')) haveV += ctx.items[cj2].qty;
-            }
-            if (haveV < minQv) {
-              var vlabel = prodMap[String(rqv.product_id)];
-              missV.push({ product_id: String(rqv.product_id), title: vlabel ? vlabel.title : String(rqv.product_id), variant_key: String(rqv.variant_key || ''), need: minQv - haveV });
-            }
-          }
-          if (missV.length) nearInfo = { type: 'required_variants', missing: missV, match_mode: mm };
+        } else if (normalizedCondition.condition_type === 'required_items') {
+          nearInfo = _itemRefsNearMiss_(normalizedCondition.condition_json.required_items, mm, ctx.items, prodMap);
         }
         base.near = nearInfo;
         near.push(base);
@@ -9374,4 +10347,3 @@ function getOrderGiftsByTokenRpc(orderToken) {
     return { ok:true, gifts: gifts };
   } catch(err) { return { ok:false, error:String(err) }; }
 }
-

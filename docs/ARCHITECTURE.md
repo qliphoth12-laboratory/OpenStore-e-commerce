@@ -48,6 +48,7 @@ Apps Script RPC functions
 | `System/Frontend/index.html` | หน้าร้านลูกค้า เช่น แสดงสินค้า ตะกร้า checkout และ gift preview |
 | `System/Frontend/edit-store.html` | ตัวแก้ไขหน้าร้าน/theme แบบ live editor |
 | `System/Frontend/admin-shared.html` | UI และ helper กลางของหลังบ้าน เช่น sidebar, topbar, toast, auth guard, `callRpc` |
+| `System/Frontend/storefront-layouts.html` | สไตล์หน้าแรกของร้าน (classic / cinematic / gallery / night) — CSS การจัดวาง + `normalizeLayoutStyle` / `getLayoutPreset` / `applyLayoutStyle`; include ทั้งใน `index.html` และ `edit-store.html` |
 | `System/Frontend/login.html` | หน้าเข้าสู่ระบบผู้ดูแล และ flow OTP 2FA |
 | `System/Frontend/product.html` | จัดการสินค้า stock รูปภาพ variant และสถานะขาย |
 | `System/Frontend/order.html` | จัดการคำสั่งซื้อ ดูรายละเอียด เปลี่ยนสถานะ อัปเดตข้อมูลจัดส่ง |
@@ -55,7 +56,7 @@ Apps Script RPC functions
 | `System/Frontend/promotion.html` | จัดการ promotion rules |
 | `System/Frontend/gift.html` | จัดการ gift item และ gift rule |
 | `System/Frontend/shipping-page.html` | จัดการบริษัทขนส่ง วิธีส่ง และ provider tracking |
-| `System/Frontend/payment.html` | ตั้งค่า PromptPay QR และภาพพื้นหลังการชำระเงิน |
+| `System/Frontend/payment.html` | ตั้งค่าการชำระเงิน (PromptPay QR หรืออัปโหลด QR เอง) และภาพพื้นหลังการชำระเงิน |
 | `System/Frontend/user.html` | จัดการผู้ใช้หลังบ้าน |
 | `System/Frontend/system.html` | ตั้งค่าระบบ เช่น Script Properties, logging, key rotation |
 | `System/Frontend/order-view.html` | หน้าลูกค้าสำหรับดู order ผ่าน token และอัปโหลดสลิป |
@@ -115,6 +116,26 @@ Frontend เป็น HTML files ที่มี JavaScript อยู่ใน�
 ฝั่ง client ต้องตรวจ `ok` ก่อนใช้ข้อมูลเสมอ เพราะ Apps Script RPC จะคืนค่า business error ผ่าน object
 ไม่ใช่ throw exception ทุกกรณี
 
+### Store Layout Styles (`storefront-layouts.html`)
+
+เจ้าของร้านเลือกสไตล์หน้าแรกในแท็บ **สไตล์ร้าน** ของ edit-store → บันทึกเป็น `theme.layoutStyle`
+(`classic` | `cinematic` | `gallery` | `night`; ค่าอื่น/ว่าง = `classic`)
+
+- **DOM เดียวทุกสไตล์**: เลือกด้วย `html[data-layout=…]`; id/class ที่ JS และ E2E ใช้ไม่เปลี่ยน
+  - `doGet` ใส่ `data-layout` / `data-bgimg` / `data-banner-crop` บน `<html>` ตั้งแต่ฝั่ง server (`normalizeLayoutStyle_`)
+  - สคริปต์สั้นหลัง `.profile-container` ย้ายโปรไฟล์ก่อนหน้าแรกแสดงผล → ไม่กระตุก
+  - `applyTheme()` เรียก `applyLayoutStyle()` ทุกครั้ง → live preview ใน edit-store สลับสไตล์ได้ทันที
+- **โปรไฟล์ร้าน** (`aside.profile-sidebar`) ถูก "ย้าย" (ไม่ clone) ไปช่องของสไตล์: cinematic → `#sfAbout` ท้ายรายการสินค้า,
+  gallery → `#sfAboutBar` ใต้แบนเนอร์, night → `#sfHeroProfile` ล่างแบนเนอร์; classic ย้ายกลับที่ comment placeholder
+- **สี**: ไฟล์นี้กำหนดแค่การจัดวาง สีทั้งหมดยังมาจาก theme ของร้าน; ปุ่ม "ใช้ชุดสีแนะนำ" เขียน `getLayoutPreset(style)` ลงช่องในฟอร์ม (บันทึกเมื่อกดนำไปใช้)
+- ไม่มีสไตล์ใดแสดงแคมเปญของแถมบนหน้าแรก (ไม่มีแถบประกาศ/โน้ตในโปรไฟล์) ลูกค้าเปิดดูผ่านปุ่ม "ของแถม" บน header
+- `theme.bannerCropBottom` ตัดขอบล่างรูปแบนเนอร์ (รูปสูง 125% ชิดบน) ใช้ได้ทุกสไตล์
+- ทดสอบ: `?layout=x` (ไม่บันทึก), `QA/unit/layout-style.test.js`, `QA/E2E/tests/layout-style.spec.js`, `npm run e2e:layouts`
+- บน GAS หน้าอยู่ใน iframe ที่ไม่เห็น query — `doGet` อ่าน `?layout=` แล้วส่งผ่าน `data-layout-override` (ไม่ใช้กับ `preview=1`)
+- GAS ประมวลแท็ก `<?= ?>`/`<?!= ?>` แม้อยู่ในคอมเมนต์ — แท็กที่ไม่ใช่ expression ทำให้ทั้งหน้า 404; `storefront-layouts.html` ห้ามมีแท็กเลย (unit test ตรวจ)
+- `doGet` ต้อง `addMetaTag('viewport', …)` เพราะ GAS ไม่ใช้ meta viewport ในไฟล์ HTML
+- local preview: โหมดตัวอย่างของ index โหลด `storefront-layouts.html` ข้างเคียงเอง เพราะไฟล์ดิบไม่ประมวล `include()`
+
 ### Admin Shared Component
 
 หน้า admin ส่วนใหญ่ include `admin-shared.html` เพื่อใช้ของร่วมกัน:
@@ -157,17 +178,46 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 |---|---|
 | `id` | product id |
 | `title`, `desc`, `badge` | ข้อมูลแสดงผลสินค้า |
-| `price` | base price |
+| `price` | มีกลุ่ม `set` = ราคาต่ำสุดที่คำนวณได้ (derived) · มีแต่กลุ่ม `add` = ราคาฐานที่กลุ่ม add บวกเพิ่ม |
 | `image_drive_file_id`, `image_url` | รูปหลัก |
-| `variants_json` | variant groups/options เช่น size/color/ราคา/stock |
+| `variants_json` | variant groups `[{name, type, price_mode, options:[{label, price, weight_grams, image…}]}]` |
 | `extra_images_json` | รูปเพิ่มเติม |
-| `weight_grams` | น้ำหนักสินค้า |
+| `weight_grams` | น้ำหนักสินค้า (สินค้ามี variant: ค่าเริ่มต้นเมื่อ SKU ไม่ระบุน้ำหนัก) |
 | `allowed_shipping_ids` | method ids ที่สินค้านี้อนุญาตให้จัดส่ง |
 | `stock` | stock ระดับสินค้า ถ้าใช้ `-1` หมายถึงไม่จำกัด |
 | `sale_starts_at`, `sale_ends_at`, `sale_mode` | สถานะการขายและ schedule |
+| `variant_skus_json` (col 21) | สต็อก/น้ำหนัก/ราคาพิเศษ ต่อ combination `{ variant_key: { stock, weight_grams?, price? } }` |
 
 `sale_mode` เป็น source of truth หลักของสถานะขาย ค่า legacy เช่น `active`, `sale_enabled`, `sale_no_end_date`
 ยังถูก sync ไว้เพื่อให้รายงานเก่าหรือคนอ่านชีตดูได้ง่าย แต่ logic ใหม่อ่านจาก `sale_mode`
+
+#### Variant pricing และสต็อกต่อ combination (SKU)
+
+แต่ละกลุ่มใน `variants_json` มี `price_mode`:
+
+- `set` (ตั้งราคา): ราคาของตัวเลือกคือราคาเต็มของสินค้า (ต้อง > 0) · มีได้ **ไม่เกิน 1 กลุ่ม** (`TOO_MANY_SET_GROUPS`)
+- `add` (บวกเพิ่ม): ราคาของตัวเลือกบวกเพิ่มจากราคาฐาน (≥ 0, ใส่ 0 ได้)
+- ไม่มี `price_mode` (ข้อมูลเก่า) = `set` และกลุ่ม `set` ตัวสุดท้ายที่เลือกชนะ จึงได้ราคาเท่าเดิมทุกบาท
+
+```
+ราคาต่อหน่วย = SKU.price (ถ้า > 0)
+             || (ตัวเลือกในกลุ่ม set หรือ product.price ถ้าไม่มีกลุ่ม set) + Σ ราคาตัวเลือกในกลุ่ม add
+สต็อก        = มี variant_skus_json → SKU ของ combination นั้น (ไม่มี key = 0)
+               ไม่มี (ข้อมูลเก่า)     → ตัวเลือกกลุ่มสุดท้ายที่มี stock (พฤติกรรมเดิม)
+               ไม่มี variant        → product.stock
+น้ำหนัก       = SKU.weight_grams > 0 → ตัวเลือกตัวสุดท้ายที่ weight > 0 → product.weight_grams
+```
+
+- SKU key คือ `variant_key` เดิม (`buildVariantKey_`) promotion/gift target ที่อ้าง key จึงใช้ต่อได้
+- จำนวน combination สูงสุด `MAX_VARIANT_COMBOS = 300`
+- ฟังก์ชันกลาง (pure): `computeVariantUnitPrice_`, `resolveVariantSku_`, `deriveVariantProductPrice_`,
+  `sanitizeVariantGroups_`, `sanitizeVariantSkus_`, `_resolveStockTarget_` — checkout, preview, snapshot,
+  stock commit/restore และ stock editor ใช้ชุดเดียวกัน; `index.html`, `edit-store.html`, `product.html`,
+  `promotion.html` มี JS mirror ที่ `QA/unit/variant-*.test.js` ตรวจว่าได้ผลเท่ากับ backend
+- snapshot เพิ่ม `variant_skus`, `variant_skus_source` (`sku`/`legacy`), `min_price` และ `options[].stock`
+  ของสินค้า SKU เป็นผลรวมต่อ option (ไว้แสดงผล)
+- สินค้าเก่าย้ายเป็น SKU เมื่อแอดมินบันทึกในหน้าแก้ไขสินค้าหรือหน้า stock editor (`skuStocks`);
+  ถ้าเดิมมีหลายกลุ่ม ระบบคัดลอกสต็อกของกลุ่มสุดท้ายให้ทุกคู่และแสดงคำเตือนให้ตรวจสอบ
 
 ### `orders`
 
@@ -192,6 +242,7 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 | `tracking_json` | tracking result/cache เข้ารหัส at rest |
 | `fulfillment_shipping_json` | บริษัทขนส่งจริงที่ร้านใช้จัดส่ง (แยกจากที่ลูกค้าเลือก) — plaintext, ไม่มี PII |
 | `order_discount_json` | snapshot ส่วนลดระดับทั้งออเดอร์ เช่น promotion id, ชื่อ, type, value และจำนวนเงินที่หัก |
+| `token_lookup` | SHA-256 hex ของ token (plaintext ได้เพราะ token สุ่ม 256-bit) — index ให้ `validateOrderToken_` หาแถวด้วย TextFinder ครั้งเดียวแทนการ decrypt ทุกแถว; ไม่ผูกกับ encryption key จึงไม่ต้องคำนวณใหม่ตอน key rotation |
 
 ### `store`
 
@@ -222,9 +273,11 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 เก็บ promotion rules
 
 - รองรับส่วนลดแบบ fixed/percent
-- target ได้ทั้งทุกสินค้า สินค้าเฉพาะรายการ หรือ variant เฉพาะ
+- target เป็น `all` (ทั้งร้าน) หรือ `items` = รายการเดียว `[{product_id, variant_key}]` ผสมได้ทั้งสินค้าทั้งตัว (`variant_key ''` = ทุกตัวเลือก / สินค้าที่ไม่มีตัวเลือก) และตัวเลือกเจาะจง; ห้ามมีทั้งแบบทุกตัวเลือกและแบบเจาะจงของสินค้าเดียวกันใน target
 - `application_mode` เป็น `direct` หรือ `conditional`; แถว legacy ที่ว่างถือเป็น `direct`
-- `condition_type` + `condition_json` รองรับ `min_subtotal`, `required_products`, `required_variants` และ `match_mode` แบบ `all`/`any`
+- `condition_type` + `condition_json` เป็น `min_subtotal` หรือ `required_items` (`{match_mode:'all'|'any', required_items:[{product_id, variant_key, min_qty}]}`) — รายการทั้งสินค้านับทุกตัวเลือกรวมกัน รายการเจาะจงนับเฉพาะตัวเลือกนั้น
+- บันทึกเป็นรูปแบบใหม่เสมอ; แถวเก่า (`product`/`variant`, `required_products`/`required_variants`) ยังอ่านได้ผ่าน `_legacyTargetToItems_` / `_legacyConditionToItems_` และถูกแปลงเมื่อแก้ไขบันทึกครั้งถัดไป
+- `listPromotionsRpc` / `getPromotionRpc` คืน `validation_warnings` เมื่อ target/เงื่อนไขอ้างถึงสินค้าหรือตัวเลือกที่ไม่มีแล้ว (แอดมินเห็นคำเตือน)
 - `discount_scope` เป็น `item` หรือ `order_total`; `order_total` ใช้ได้เฉพาะ conditional promotion และถูกบันทึกลง `order_discount_json`
 - มี `starts_at`, `ends_at`, `enabled`, `no_end_date`, `deleted_at`
 - status เช่น active/scheduled/expired/disabled คำนวณแบบ dynamic
@@ -239,7 +292,7 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 `gift_rules` คือเงื่อนไขการแจกของแถม เช่น:
 
 - ยอด subtotal ขั้นต่ำ
-- สินค้า/variant ที่เข้าเงื่อนไข
+- รายการสินค้าที่เข้าเงื่อนไข (`required_items` แบบเดียวกับโปรโมชั่น ผสมสินค้าทั้งตัวกับตัวเลือกเจาะจงได้)
 - จำนวนของแถม
 - `repeat_mode`: `once_per_order` หรือ `per_threshold`
 - `match_mode` ใน `condition_json`: `all` หรือ `any`
@@ -260,6 +313,10 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 | `bg_drive_id`, `bg_url` | ภาพพื้นหลัง/ภาพประกอบการชำระเงิน |
 | `qr_x`, `qr_y`, `qr_size` | ตำแหน่งและขนาด QR บนภาพ |
 | `updated_at`, `updated_by` | audit metadata |
+| `payment_mode` | `promptpay` (ค่าเริ่มต้น: สร้าง QR พร้อมยอดของแต่ละ order) / `custom_qr` (รูป QR ที่ร้านอัปโหลดเอง ไม่มียอดเงิน ลูกค้าต้องกรอกเอง) ค่าว่าง/ไม่รู้จักถือเป็น `promptpay` |
+| `custom_qr_drive_id`, `custom_qr_url` | รูป QR ของโหมด `custom_qr` (โฟลเดอร์ `store/`, ≤ 2 MB) ใช้ตำแหน่ง `qr_x/qr_y/qr_size` เดียวกันเมื่อมีภาพพื้นหลัง |
+
+คอลัมน์ 3 ตัวท้ายเพิ่มทีหลัง: `sheetPayment_()` เติม header ที่ขาดให้ sheet เดิมอัตโนมัติ. บันทึกโหมด `custom_qr` โดยไม่มีรูป QR จะถูกปฏิเสธ; สลับโหมดไม่ลบข้อมูลของอีกโหมด. payment.html ขึ้น popup เตือนเมื่อเลือกโหมด QR เอง และ order-view แสดงกล่องเตือนให้ลูกค้ากรอกยอดเอง
 
 การแก้ payment config เป็น owner-only และมี OTP flow แยกเพื่อป้องกัน admin ทั่วไปเปลี่ยนบัญชีรับเงิน
 
@@ -380,6 +437,10 @@ scope สำคัญ:
 
 token มี `token_expires_at` และถูกเก็บแบบ encrypted at rest ใน `orders`
 
+การค้นหา token: `_findOrderRowIdxByToken_` ค้น `token_lookup` ด้วย TextFinder แล้ว decrypt แถวที่เจอแถวเดียวเพื่อยืนยัน; order เก่าที่ยังไม่มี `token_lookup` จะ fallback decrypt เฉพาะแถวที่ว่างและ backfill ให้เมื่อเจอ — หลัง deploy ให้รัน `migrateOrderTokenLookup_()` จาก GAS editor ครั้งเดียว
+
+อัปโหลดสลิป (`uploadSlipRpc`): นับทุกครั้งที่อัป 3 ครั้ง/10 นาทีต่อ order และสูงสุด 5 ครั้งตลอดอายุ order (นับจาก history `kind:'slip_upload'`); อัปใหม่แล้ว trash สลิปเดิม; เขียนสถานะภายใต้ script lock และตรวจสถานะซ้ำ — order ที่ถูกยกเลิกอัตโนมัติคืน `ORDER_EXPIRED`
+
 ### Admin Order Management
 
 admin สามารถ:
@@ -407,7 +468,7 @@ Conditional condition แยกจาก discount target: สินค้าท�
 `min_subtotal` ใช้ subtotal หลัง direct promotion แต่ก่อน order-total discount และก่อนค่าส่ง
 
 เมื่อ promotion หลายตัวตรง line เดียวกัน ระบบไม่ stack แต่เลือกตัวที่ทำให้ราคาสุทธิต่ำที่สุด
-ถ้าราคาเท่ากันจึงใช้ specificity (`variant > product > all`) และ `created_at` เป็นตัวตัดสิน
+ถ้าราคาเท่ากันจึงใช้ specificity ของรายการที่ตรง (ตัวเลือกเจาะจง > สินค้าทั้งตัว > ทั้งร้าน) และ `created_at` เป็นตัวตัดสิน
 Conditional promotion ที่ผ่านเงื่อนไขแต่แพ้ราคายังถูกส่งใน preview ด้วย `applied:false` เพื่ออธิบายให้ UI ได้
 
 `discount_scope=order_total` หักส่วนลดครั้งเดียวจาก subtotal ทั้ง cart รองรับ fixed/percent, clamp ไม่เกิน subtotal
@@ -645,6 +706,7 @@ RPC / page beacon
 trigger ทุก 1 นาที ทำงานเบื้องหลัง:
 
 - sync/rebuild product snapshot ถ้า stale
+- ยกเลิก order ค้างจ่ายที่เกินเวลา (`sweepExpiredUnpaidOrders_`) — site config `unpaid_hold_hours` (default 24, 0 = ปิด); deadline = `max(created_at, UNPAID_HOLD_SINCE) + hours` (`UNPAID_HOLD_SINCE` ใน Script Properties ถูก stamp ตอน sweep ครั้งแรก เพื่อให้ order เก่าได้เวลาเต็ม); ไม่เกิน 20 order/รอบ, ตรวจสถานะซ้ำภายใต้ script lock แล้ว `_changeOrderStock_(items,'restore')` คืนสินค้า/SKU/ของแถม → status `cancelled` + history `{auto:true}`; `getOrderByTokenRpc` คืน `payment_due_at` / `auto_cancelled` ให้ order-view แสดง
 - flush activity log queue ไป Drive
 - cleanup log archive ตาม retention
 

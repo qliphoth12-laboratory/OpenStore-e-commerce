@@ -25,3 +25,6 @@ CLAUDE.md
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# Deploy build output (deploy/deploy.mjs)
+deploy/.build/

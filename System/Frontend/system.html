@@ -14,53 +14,53 @@
     /* ===== SYSTEM PAGE — specific styles only ===== */
     .sys-card { background:#fff; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
     .sys-card-header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:.9rem 1.25rem; border-bottom:1px solid var(--border); background:#fafafa; }
-    .sys-card-title { font-size:.75rem; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); display:flex; align-items:center; gap:10px; }
-    .sys-card-desc { font-size:.81rem; color:#9ca3af; margin-top:4px; line-height:1.55; }
+    .sys-card-title { font-size:.75rem; font-weight:700; letter-spacing: normal; text-transform: none; color:var(--muted); display:flex; align-items:center; gap:10px; }
+    .sys-card-desc { font-size:.81rem; color:var(--ink-muted); margin-top:4px; line-height:1.55; }
     .sys-card-body { padding:1.25rem; }
 
     /* Card icon badges */
-    .sys-card-icon { width:34px; height:34px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1rem; background:#f3f4f6; color:#4b5563; border:1px solid #e5e7eb; }
+    .sys-card-icon { width:34px; height:34px; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1rem; background:var(--surface-subtle); color:var(--ink-secondary); border:1px solid var(--border); }
     .sys-card-icon.blue,
     .sys-card-icon.gray,
     .sys-card-icon.purple,
     .sys-card-icon.green,
     .sys-card-icon.orange,
     .sys-card-icon.indigo,
-    .sys-card-icon.red { background:#f3f4f6; color:#4b5563; }
+    .sys-card-icon.red { background:var(--surface-subtle); color:var(--ink-secondary); }
 
     /* Health grid */
     .health-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:10px; }
     .health-card { border-radius:12px; border:1px solid var(--border); border-left:3px solid var(--border); padding:12px 14px; background:#fff; display:flex; flex-direction:column; gap:4px; }
-    .health-card.is-ok   { border-left-color:#16a34a; }
-    .health-card.is-fail { border-left-color:#dc2626; }
-    .health-card .hc-label  { font-size:.7rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+    .health-card.is-ok   { border-left-color:var(--success); }
+    .health-card.is-fail { border-left-color:var(--danger); }
+    .health-card .hc-label  { font-size:12px; font-weight:700; color:var(--muted); text-transform: none; letter-spacing: normal; }
     .health-card .hc-status { font-size:.8rem; font-weight:600; display:flex; align-items:center; gap:5px; margin-top:2px; }
-    .health-card .hc-value  { font-size:.7rem; color:var(--muted); font-family:monospace; word-break:break-all; margin-top:1px; }
+    .health-card .hc-value  { font-size:12px; color:var(--muted); font-family:monospace; word-break:break-all; margin-top:1px; }
     .hc-icon { font-size:1.1rem; margin-bottom:2px; }
-    .hc-ok   { color:#16a34a; }
-    .hc-fail { color:#dc2626; }
+    .hc-ok   { color:var(--success); }
+    .hc-fail { color:var(--danger); }
     .hc-dot { display:inline-block; width:6px; height:6px; border-radius:50%; flex-shrink:0; }
-    .hc-dot-ok   { background:#16a34a; }
-    .hc-dot-fail { background:#dc2626; }
+    .hc-dot-ok   { background:var(--success); }
+    .hc-dot-fail { background:var(--danger); }
 
     /* API key status badge */
-    .api-badge { display:inline-flex; align-items:center; gap:5px; background:#f8fafc; color:#475569; border:1px solid #e2e8f0; font-size:.72rem; font-weight:700; border-radius:999px; padding:.2rem .7rem; white-space:nowrap; flex-shrink:0; }
+    .api-badge { display:inline-flex; align-items:center; gap:5px; background:var(--surface-subtle); color:var(--ink-secondary); border:1px solid var(--border); font-size:12px; font-weight:700; border-radius:999px; padding:.2rem .7rem; white-space:nowrap; flex-shrink:0; }
     .api-badge i { font-size:.75rem; }
 
     /* Field rows */
     .field-row { display:flex; flex-direction:column; gap:5px; }
     .field-row + .field-row { margin-top:1rem; }
-    .field-label { font-size:.82rem; font-weight:600; color:#374151; display:flex; align-items:center; gap:6px; }
-    .field-hint  { font-size:.75rem; color:#9ca3af; }
-    .field-readonly { background:#f8fafc !important; color:#6b7280 !important; cursor:default; }
+    .field-label { font-size:.82rem; font-weight:600; color:var(--ink-secondary); display:flex; align-items:center; gap:6px; }
+    .field-hint  { font-size:.75rem; color:var(--ink-muted); }
+    .field-readonly { background:var(--surface-subtle) !important; color:var(--ink-muted) !important; cursor:default; }
 
     /* URL bar */
-    .url-bar { display:flex; align-items:center; gap:8px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:8px 12px; }
-    .url-bar-text { font-size:.76rem; font-family:monospace; color:#374151; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .url-bar { display:flex; align-items:center; gap:8px; background:var(--surface-subtle); border:1px solid var(--border); border-radius:10px; padding:8px 12px; }
+    .url-bar-text { font-size:.76rem; font-family:monospace; color:var(--ink-secondary); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
     /* Warning strip */
-    .warn-strip { display:flex; align-items:flex-start; gap:10px; background:#f8fafc; border:1px solid #e5e7eb; border-radius:10px; padding:.75rem 1rem; font-size:.81rem; color:#4b5563; line-height:1.5; }
-    .warn-strip i { flex-shrink:0; margin-top:1px; color:#6b7280; }
+    .warn-strip { display:flex; align-items:flex-start; gap:10px; background:var(--surface-subtle); border:1px solid var(--border); border-radius:10px; padding:.75rem 1rem; font-size:.81rem; color:var(--ink-secondary); line-height:1.5; }
+    .warn-strip i { flex-shrink:0; margin-top:1px; color:var(--ink-muted); }
 
     /* Sidebar sticky */
     .sidebar { height:100vh; position:sticky; top:0; }
@@ -68,7 +68,119 @@
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
+<style>
+/* Page-specific visual refinements; behavior and copy remain in place. */
+.sys-card {
+  border-color:var(--border);
+  border-radius:6px;
+  box-shadow:none
+}
+.sys-card-header {
+  background:var(--panel);
+  padding:var(--space-4) var(--space-5)
+}
+.sys-card-title {
+  font-size:var(--text-md);
+  color:var(--ink);
+  font-weight:600;
+  letter-spacing:normal;
+  text-transform:none;
+  margin-bottom:0
+}
+.sys-card-icon {
+  display:none
+}
+.sys-card-desc {
+  color:var(--ink-secondary);
+  font-size:13px
+}
+.sys-card-body {
+  padding:var(--space-5)
+}
+.health-grid {
+  grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+  gap:var(--space-2)
+}
+.health-card {
+  border:1px solid var(--border);
+  border-radius:6px;
+  background:var(--surface-subtle)
+}
+.health-card.is-ok {
+  border-color:var(--success-border)
+}
+.health-card.is-fail {
+  border-color:var(--danger-border)
+}
+.health-card .hc-label {
+  color:var(--ink-secondary);
+  font-size:13px;
+  letter-spacing:normal;
+  text-transform:none
+}
+.health-card .hc-value {
+  color:var(--ink-secondary);
+  font-size:var(--text-xs)
+}
+.field-hint {
+  color:var(--ink-secondary);
+  font-size:13px
+}
+.warn-strip {
+  background:var(--surface-subtle);
+  color:var(--ink-secondary);
+  border:0;
+  border-left:3px solid var(--border);
+  border-radius:4px;
+  font-size:var(--text-sm)
+}
+.warn-strip.is-warning { background:var(--warning-bg); color:var(--ink); border-left-color:var(--warning) }
+.warn-strip.is-warning i { color:var(--warning) }
+.warn-strip.is-info { border-left-color:var(--info) }
+.warn-strip.is-info i { color:var(--info) }
+/* payment status: one quiet status line + a single checklist instead of three tinted tiles */
+.status-line { display:flex; align-items:center; gap:8px; margin-bottom:var(--space-3); font-size:var(--text-sm); color:var(--ink) }
+.status-line i { color:var(--success) }
+.check-list { border:1px solid var(--border); border-radius:var(--radius); background:var(--panel) }
+.check-list .cl-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; font-size:var(--text-sm) }
+.check-list .cl-row + .cl-row { border-top:1px solid var(--border) }
+.check-list .cl-label { color:var(--ink); font-weight:600 }
+.check-list .cl-status { display:inline-flex; align-items:center; gap:6px; color:var(--ink-secondary); text-align:right }
+.check-list .is-ok .cl-status i { color:var(--success) }
+.check-list .is-fail .cl-status { color:var(--danger) }
+.check-list .is-optional .cl-status i { color:var(--ink-muted) }
+.api-badge.is-ok { color:var(--success); background:var(--success-bg); border-color:var(--success-border) }
+.api-badge.is-warn { color:var(--warning); background:var(--warning-bg); border-color:var(--warning-border) }
+@media (max-width:575.98px) { .check-list .cl-row { flex-direction:column; align-items:flex-start; gap:2px } .check-list .cl-status { text-align:left } }
+.api-badge {
+  background:var(--surface-subtle);
+  color:var(--ink-secondary);
+  border-color:var(--border)
+}
+@media(max-width:991.98px) {
+  .sidebar {
+    height:auto;
+    position:relative
+  }
+}
+@media(max-width:575.98px) {
+  .sys-card-header {
+    flex-wrap:wrap;
+    padding:var(--space-4)
+  }
+  .sys-card-body {
+    padding:var(--space-4)
+  }
+  .health-grid {
+    grid-template-columns:minmax(0,1fr)
+  }
+  .url-bar {
+    min-width:0
+  }
+}
+</style>
+
 
 <div class="app">
   <!-- Sidebar -->
@@ -135,7 +247,7 @@
             </div>
           </div>
           <div class="mt-3" id="execUrlWrap" style="display:none">
-            <div style="font-size:.72rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">Web App URL</div>
+            <div style="font-size:12px;font-weight:700;letter-spacing: normal;text-transform: none;color:var(--muted);margin-bottom:6px">Web App URL</div>
             <div class="url-bar">
               <span class="url-bar-text" id="execUrlText"></span>
               <button class="btn btn-sm btn-outline-secondary pill" id="btnCopyUrl" title="คัดลอก">
@@ -163,17 +275,17 @@
             <span class="spinner-border text-secondary" style="width:1rem;height:1rem;border-width:.18rem" role="status"></span>
             <span class="ms-1">กำลังตรวจสอบ…</span>
           </div>
-          <div id="paymentStatusWarn" class="warn-strip mb-3" style="display:none;border-color:#fde68a;background:#fffbeb;color:#92400e">
-            <i class="bi bi-exclamation-triangle-fill" style="color:#d97706"></i>
+          <div id="paymentStatusWarn" class="warn-strip is-warning mb-3" style="display:none" role="alert">
+            <i class="bi bi-exclamation-triangle-fill"></i>
             <span id="paymentStatusWarnText"></span>
           </div>
-          <div id="paymentStatusOk" class="warn-strip mb-3" style="display:none">
-            <i class="bi bi-check-circle-fill" style="color:#16a34a"></i>
+          <div id="paymentStatusOk" class="status-line" style="display:none" role="status">
+            <i class="bi bi-check-circle-fill"></i>
             <span>ตั้งค่าการชำระเงินเรียบร้อยแล้ว ระบบพร้อมรับชำระเงินจากลูกค้า</span>
           </div>
-          <div id="paymentStatusChecks" class="health-grid" style="display:none"></div>
+          <div id="paymentStatusChecks" class="check-list" style="display:none"></div>
           <div class="mt-3">
-            <button class="btn btn-dark btn-sm pill" id="btnGoPayment">
+            <button class="btn btn-outline-secondary btn-sm" id="btnGoPayment">
               <i class="bi bi-gear me-1"></i>ไปที่หน้าตั้งค่าการชำระเงิน
             </button>
           </div>
@@ -190,7 +302,7 @@
         </div>
         <div class="sys-card-body">
           <div id="bannerNonOwner" class="d-flex align-items-center gap-2 mb-3 p-3"
-               style="display:none!important;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;font-size:.83rem;color:#4b5563">
+               style="display:none!important;background:var(--surface-subtle);border:1px solid var(--border);border-radius:10px;font-size:.83rem;color:var(--ink-secondary)">
             <i class="bi bi-lock-fill flex-shrink-0"></i>
             <span>การแก้ไขตั้งค่าระบบจำกัดเฉพาะ <strong>เจ้าของระบบ</strong> เท่านั้น</span>
           </div>
@@ -213,7 +325,7 @@
             <label class="field-label">Encryption Key</label>
             <div class="d-flex align-items-center gap-2">
               <input type="text" id="cfgEncKey" class="form-control form-control-sm font-monospace field-readonly" readonly>
-              <span id="encKeyBadge" class="badge rounded-pill" style="font-size:.72rem;white-space:nowrap;flex-shrink:0"></span>
+              <span id="encKeyBadge" class="badge rounded-pill" style="font-size:12px;white-space:nowrap;flex-shrink:0"></span>
             </div>
             <span class="field-hint">Key ที่ใช้เข้ารหัสข้อมูลลูกค้า (ชื่อ-ที่อยู่-เบอร์โทร) ใน orders sheet</span>
           </div>
@@ -378,7 +490,7 @@
               <span class="sys-card-icon indigo"><i class="bi bi-clock-history"></i></span>
               อายุลิงก์คำสั่งซื้อ
             </div>
-            <div class="sys-card-desc">จำนวนวันที่ลูกค้าสามารถเปิดลิงก์ดูรายละเอียดคำสั่งซื้อได้ — ตั้งเป็น <strong style="color:#374151">0</strong> = ไม่หมดอายุ</div>
+            <div class="sys-card-desc">จำนวนวันที่ลูกค้าสามารถเปิดลิงก์ดูรายละเอียดคำสั่งซื้อได้ — ตั้งเป็น <strong style="color:var(--ink-secondary)">0</strong> = ไม่หมดอายุ</div>
           </div>
         </div>
         <div class="sys-card-body">
@@ -390,6 +502,31 @@
           <div class="mt-3">
             <button class="btn btn-dark btn-sm pill" id="btnSaveOrderExpiry" onclick="saveOrderExpiryConfig()">
               <i class="bi bi-floppy me-1"></i>บันทึกและอัปเดต orders ทั้งหมด
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6b. Unpaid Order Hold (auto-cancel) -->
+      <div class="sys-card">
+        <div class="sys-card-header">
+          <div>
+            <div class="sys-card-title">
+              <span class="sys-card-icon indigo"><i class="bi bi-hourglass-split"></i></span>
+              เวลาชำระเงิน
+            </div>
+            <div class="sys-card-desc">คำสั่งซื้อที่ยังไม่ชำระเงินเกินเวลานี้จะถูกยกเลิกอัตโนมัติและคืนสต็อกเข้าร้าน (กันคนสั่งกักสินค้าไว้โดยไม่จ่าย) — ตั้งเป็น <strong style="color:var(--ink-secondary)">0</strong> = ปิด</div>
+          </div>
+        </div>
+        <div class="sys-card-body">
+          <div class="field-row" style="max-width:200px">
+            <label class="field-label">ต้องชำระภายใน (ชั่วโมง)</label>
+            <input type="number" id="cfgUnpaidHoldHours" class="form-control form-control-sm"
+                   min="0" max="720" step="1" value="24" placeholder="24">
+          </div>
+          <div class="mt-3">
+            <button class="btn btn-dark btn-sm pill" id="btnSaveUnpaidHold" onclick="saveUnpaidHoldConfig()">
+              <i class="bi bi-floppy me-1"></i>บันทึก
             </button>
           </div>
         </div>
@@ -407,7 +544,7 @@
           </div>
         </div>
         <div class="sys-card-body">
-          <div class="warn-strip mb-3">
+          <div class="warn-strip is-warning mb-3">
             <i class="bi bi-exclamation-triangle-fill"></i>
             <span>การหมุนเวียนคีย์เข้ารหัสจะเข้ารหัสข้อมูลใหม่ในทุกคำสั่งซื้อ <strong>ไม่สามารถยกเลิกได้</strong> — ระบบจะหยุดรับคำสั่งซื้อชั่วคราวระหว่างดำเนินการ</span>
           </div>
@@ -416,7 +553,7 @@
               <span class="text-muted">กำลังเข้ารหัสข้อมูลใหม่…</span>
               <span id="rotateProgressLabel" class="fw-semibold text-muted">0 / 0</span>
             </div>
-            <div class="progress" style="height:6px;border-radius:999px;background:#f1f5f9">
+            <div class="progress" style="height:6px;border-radius:999px;background:var(--surface-subtle)">
               <div id="rotateProgressBar" class="progress-bar bg-dark" role="progressbar" style="width:0%;transition:width .4s"></div>
             </div>
           </div>
@@ -445,7 +582,7 @@
           </div>
         </div>
         <div class="sys-card-body">
-          <div class="warn-strip mb-3">
+          <div class="warn-strip is-info mb-3">
             <i class="bi bi-info-circle-fill"></i>
             <span>เมื่อเปิดใช้งาน ระบบจะบันทึก hash ของผู้ใช้/เซสชัน · user agent · ข้อมูลกิจกรรม ลงโฟลเดอร์ <strong>/log</strong> ใน Drive (เก็บ 90 วัน) — โฟลเดอร์นี้เป็นข้อมูลส่วนบุคคล ควรเก็บเป็นส่วนตัว</span>
           </div>
@@ -585,6 +722,8 @@ function loadSystemInfo() {
         if (br && br.ok && br.config) {
           var days = br.config.order_token_expires_days !== undefined ? br.config.order_token_expires_days : 90;
           document.getElementById('cfgOrderExpireDays').value = Number(days);
+          var holdHours = br.config.unpaid_hold_hours !== undefined ? br.config.unpaid_hold_hours : 24;
+          document.getElementById('cfgUnpaidHoldHours').value = Number(holdHours);
         }
       }).catch(function() {});
 
@@ -781,6 +920,33 @@ async function saveOrderExpiryConfig() {
 }
 
 /* ==========================================
+   Unpaid Order Hold (auto-cancel) Save
+========================================== */
+async function saveUnpaidHoldConfig() {
+  var hours = parseInt(document.getElementById('cfgUnpaidHoldHours').value, 10);
+  if (isNaN(hours) || hours < 0) hours = 24;
+  if (hours > 720) hours = 720;
+  var btn = document.getElementById('btnSaveUnpaidHold');
+  btn.disabled = true;
+  showHUD('กำลังบันทึก…');
+  try {
+    var bundleR = await callRpc('getSiteConfigBundle');
+    var cfg = (bundleR && bundleR.ok && bundleR.config) ? bundleR.config : {};
+    delete cfg.products;
+    delete cfg.shipping_companies;
+    cfg.unpaid_hold_hours = hours;
+    var r = await callRpc('publishSiteConfig', _getAdminToken(), cfg);
+    if (!r || !r.ok) { hideHUD('err', r ? r.error : 'บันทึกล้มเหลว'); return; }
+    document.getElementById('cfgUnpaidHoldHours').value = hours;
+    hideHUD('ok', hours > 0 ? 'บันทึกสำเร็จ · ยกเลิกอัตโนมัติหลัง ' + hours + ' ชั่วโมง' : 'บันทึกสำเร็จ · ปิดการยกเลิกอัตโนมัติ');
+  } catch(err) {
+    hideHUD('err', translateRpcError(err, MSG.error.generic));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ==========================================
    Save System Config with OTP
 ========================================== */
 document.getElementById('btnSaveConfig').addEventListener('click', function() {
@@ -797,14 +963,14 @@ document.getElementById('btnSaveConfig').addEventListener('click', function() {
     if (!r || !r.ok) { hideHUD('err', r ? r.error : 'ส่ง OTP ล้มเหลว'); return Promise.reject(null); }
     hideHUD('ok', 'ส่ง OTP แล้ว');
     var quotaHtml = (r.remainingQuota !== undefined)
-      ? '<br><span style="font-size:.78rem;color:#9ca3af"><i class="bi bi-envelope me-1"></i>โควต้าการส่ง OTP เหลืออีก <strong style="color:#374151">' + r.remainingQuota + '</strong> ครั้ง</span>'
+      ? '<br><span style="font-size:.78rem;color:var(--ink-muted)"><i class="bi bi-envelope me-1"></i>โควต้าการส่ง OTP เหลืออีก <strong style="color:var(--ink-secondary)">' + r.remainingQuota + '</strong> ครั้ง</span>'
       : '';
     return Swal.fire({
       title:'ยืนยันตัวตน',
       html:'ส่งรหัส OTP ไปที่ <strong>' + escHtml(r.maskedEmail) + '</strong> แล้ว<br>'
-        + '<span style="font-size:.82rem;color:#6b7280">รหัสมีอายุ 10 นาที</span>' + quotaHtml,
+        + '<span style="font-size:.82rem;color:var(--ink-muted)">รหัสมีอายุ 10 นาที</span>' + quotaHtml,
       input:'text', inputPlaceholder:'กรอกรหัส 6 หลัก',
-      inputAttributes:{ maxlength:'6', autocomplete:'one-time-code', inputmode:'numeric', style:'text-align:center;letter-spacing:.4em;font-size:1.5rem;font-weight:700' },
+      inputAttributes:{ maxlength:'6', autocomplete:'one-time-code', inputmode:'numeric', style:'text-align:center;letter-spacing: normal;font-size:1.5rem;font-weight:700' },
       inputValidator:function(v){ if (!v || v.trim().length < 4) return 'กรุณากรอกรหัส OTP'; },
       showCancelButton:true, confirmButtonText:'ยืนยัน', cancelButtonText:'ยกเลิก', confirmButtonColor:'#111827'
     });
@@ -858,7 +1024,7 @@ document.getElementById('btnRotateKey').addEventListener('click', function() {
   Swal.fire({
     icon:'warning', title:'หมุนเวียน Encryption Key?',
     html:'ระบบจะ <strong>re-encrypt ข้อมูลลูกค้าทั้งหมด</strong> ด้วย key ใหม่<br>'
-      + '<span style="color:#6b7280;font-size:.87rem">key เก่าจะถูกลบถาวร — ดำเนินการต่อเมื่อ key ปัจจุบันถูกเปิดเผยเท่านั้น</span>',
+      + '<span style="color:var(--ink-muted);font-size:.87rem">key เก่าจะถูกลบถาวร — ดำเนินการต่อเมื่อ key ปัจจุบันถูกเปิดเผยเท่านั้น</span>',
     showCancelButton:true, confirmButtonText:'ดำเนินการต่อ', cancelButtonText:'ยกเลิก', confirmButtonColor:'#b91c1c'
   }).then(function(result) {
     if (!result.isConfirmed) return;
@@ -867,14 +1033,14 @@ document.getElementById('btnRotateKey').addEventListener('click', function() {
       if (!r || !r.ok) { hideHUD('err', r ? r.error : 'ส่ง OTP ล้มเหลว'); return Promise.reject(null); }
       hideHUD('ok', 'ส่ง OTP แล้ว');
       var quotaHtml = (r.remainingQuota !== undefined)
-        ? '<br><span style="font-size:.78rem;color:#9ca3af"><i class="bi bi-envelope me-1"></i>โควต้าการส่ง OTP เหลืออีก <strong style="color:#374151">' + r.remainingQuota + '</strong> ครั้ง</span>'
+        ? '<br><span style="font-size:.78rem;color:var(--ink-muted)"><i class="bi bi-envelope me-1"></i>โควต้าการส่ง OTP เหลืออีก <strong style="color:var(--ink-secondary)">' + r.remainingQuota + '</strong> ครั้ง</span>'
         : '';
       return Swal.fire({
         title:'ยืนยันตัวตน',
         html:'ส่งรหัส OTP ไปที่ <strong>' + escHtml(r.maskedEmail) + '</strong> แล้ว<br>'
-          + '<span style="font-size:.82rem;color:#6b7280">รหัสมีอายุ 10 นาที</span>' + quotaHtml,
+          + '<span style="font-size:.82rem;color:var(--ink-muted)">รหัสมีอายุ 10 นาที</span>' + quotaHtml,
         input:'text', inputPlaceholder:'กรอกรหัส 6 หลัก',
-        inputAttributes:{ maxlength:'6', autocomplete:'one-time-code', inputmode:'numeric', style:'text-align:center;letter-spacing:.4em;font-size:1.5rem;font-weight:700' },
+        inputAttributes:{ maxlength:'6', autocomplete:'one-time-code', inputmode:'numeric', style:'text-align:center;letter-spacing: normal;font-size:1.5rem;font-weight:700' },
         inputValidator:function(v){ if (!v || v.trim().length < 4) return 'กรุณากรอกรหัส OTP'; },
         showCancelButton:true, confirmButtonText:'ยืนยันและหมุนเวียน Key', cancelButtonText:'ยกเลิก', confirmButtonColor:'#b91c1c'
       });
@@ -894,7 +1060,7 @@ document.getElementById('btnRotateKey').addEventListener('click', function() {
         Swal.fire({
           icon:'success', title:'หมุนเวียน Key สำเร็จ',
           html:'เข้ารหัสข้อมูลใหม่เรียบร้อยแล้ว <strong>' + (r.rowsProcessed || 0) + ' คำสั่งซื้อ</strong><br>'
-            + '<span style="font-size:.85rem;color:#6b7280">key ใหม่ถูกบันทึกแล้ว</span>',
+            + '<span style="font-size:.85rem;color:var(--ink-muted)">key ใหม่ถูกบันทึกแล้ว</span>',
           confirmButtonText:'ปิด', confirmButtonColor:'#111827'
         });
         loadSystemInfo();
@@ -916,7 +1082,7 @@ document.getElementById('btnEmergencyUnlock').addEventListener('click', function
   Swal.fire({
     icon:'warning', title:'ปลดล็อกฉุกเฉิน?',
     html:'ใช้เมื่อ rotation ค้างและต้องการปลดล็อกด้วยตนเอง<br>'
-      + '<span style="color:#b91c1c;font-size:.85rem">⚠️ หากข้อมูลยังเข้ารหัสใหม่ไม่ครบ อาจเกิดความเสียหายได้</span>',
+      + '<span style="color:var(--danger);font-size:.85rem">⚠️ หากข้อมูลยังเข้ารหัสใหม่ไม่ครบ อาจเกิดความเสียหายได้</span>',
     showCancelButton:true, confirmButtonText:'ปลดล็อก', cancelButtonText:'ยกเลิก', confirmButtonColor:'#b45309'
   }).then(function(r) {
     if (!r.isConfirmed) return;
@@ -995,15 +1161,18 @@ function loadPaymentStatus() {
     var hasNumber = !!(String(p.promptpay_number || '').replace(/\D/g, ''));
     var hasName   = !!(String(p.promptpay_name || '').trim());
     var hasBg     = !!(p.bg_drive_id || p.bg_url);
+    var isCustom  = p.payment_mode === 'custom_qr';
+    var hasCustomQr = !!(p.custom_qr_drive_id || p.custom_qr_url);
+    var ready     = isCustom ? hasCustomQr : hasNumber;
 
     // Status badge
     if (badge) {
-      if (hasNumber) {
+      if (ready) {
         badge.innerHTML = '<i class="bi bi-check-circle-fill"></i>ตั้งค่าแล้ว';
-        badge.style.color = '#16a34a'; badge.style.borderColor = '#bbf7d0'; badge.style.background = '#f0fdf4';
+        badge.classList.add('is-ok'); badge.classList.remove('is-warn');
       } else {
         badge.innerHTML = '<i class="bi bi-exclamation-circle-fill"></i>ยังไม่ได้ตั้งค่า';
-        badge.style.color = '#b45309'; badge.style.borderColor = '#fde68a'; badge.style.background = '#fffbeb';
+        badge.classList.add('is-warn'); badge.classList.remove('is-ok');
       }
       badge.style.display = '';
     }
@@ -1011,36 +1180,44 @@ function loadPaymentStatus() {
     // Detail checks (no sensitive values shown — only configured / not)
     if (checks) {
       var rows = [
-        { label:'เลขพร้อมเพย์', ok:hasNumber,
-          status: hasNumber ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า (จำเป็น)' },
+        { label:'รูปแบบการชำระเงิน', ok:true,
+          status: isCustom ? 'อัปโหลด QR เอง (ลูกค้ากรอกยอดเอง)' : 'PromptPay (ใส่ยอดอัตโนมัติ)' },
+        isCustom
+          ? { label:'รูป QR', ok:hasCustomQr,
+              status: hasCustomQr ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้อัปโหลด (จำเป็น)' }
+          : { label:'เลขพร้อมเพย์', ok:hasNumber,
+              status: hasNumber ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า (จำเป็น)' },
         { label:'ชื่อบัญชี', ok:hasName,
           status: hasName ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า (แนะนำ)' },
-        { label:'รูปพื้นหลัง QR', ok:hasBg,
+        { label:'รูปพื้นหลัง QR', ok:hasBg, optional:true,
           status: hasBg ? 'ตั้งค่าแล้ว' : 'ใช้รูปแบบมาตรฐาน (ไม่บังคับ)' }
       ];
       checks.innerHTML = rows.map(function(c) {
-        return '<div class="health-card ' + (c.ok ? 'is-ok' : 'is-fail') + '">'
-          + '<div class="hc-label">' + escHtml(c.label) + '</div>'
-          + '<div class="hc-status">'
-          + '<span class="hc-dot ' + (c.ok ? 'hc-dot-ok' : 'hc-dot-fail') + '"></span>'
-          + '<span class="' + (c.ok ? 'hc-ok' : 'hc-fail') + '">' + escHtml(c.status) + '</span>'
-          + '</div></div>';
+        // optional + not set is not an error (default QR background is fine)
+        var state = c.ok ? 'is-ok' : (c.optional ? 'is-optional' : 'is-fail');
+        var icon = c.ok ? 'bi-check-circle-fill' : (c.optional ? 'bi-dash-circle' : 'bi-exclamation-circle-fill');
+        return '<div class="cl-row ' + state + '">'
+          + '<span class="cl-label">' + escHtml(c.label) + '</span>'
+          + '<span class="cl-status"><i class="bi ' + icon + '" aria-hidden="true"></i>' + escHtml(c.status) + '</span>'
+          + '</div>';
       }).join('');
       checks.style.display = '';
     }
 
     // Warning / OK strip
-    if (!hasNumber) {
+    if (!ready) {
       if (warn) {
         document.getElementById('paymentStatusWarnText').innerHTML =
-          'ยังไม่ได้ตั้งค่าการชำระเงิน — <strong>ลูกค้าจะยังชำระเงินไม่ได้</strong> '
-          + 'กรุณาตั้งค่าเลขพร้อมเพย์ในหน้า “ตั้งค่าการชำระเงิน” ให้เรียบร้อยก่อนเปิดรับคำสั่งซื้อจริง';
+          'ยังไม่ได้ตั้งค่าการชำระเงิน <strong>ลูกค้าจะยังชำระเงินไม่ได้</strong> '
+          + (isCustom
+              ? 'กรุณาอัปโหลดรูป QR ในหน้า “ตั้งค่าการชำระเงิน” ให้เรียบร้อยก่อนเปิดรับคำสั่งซื้อจริง'
+              : 'กรุณาตั้งค่าเลขพร้อมเพย์ในหน้า “ตั้งค่าการชำระเงิน” ให้เรียบร้อยก่อนเปิดรับคำสั่งซื้อจริง');
         warn.style.display = '';
       }
     } else if (!hasName) {
       if (warn) {
         document.getElementById('paymentStatusWarnText').innerHTML =
-          'ตั้งค่าเลขพร้อมเพย์แล้ว แต่<strong>ยังไม่ได้ระบุชื่อบัญชี</strong> '
+          (isCustom ? 'อัปโหลดรูป QR แล้ว' : 'ตั้งค่าเลขพร้อมเพย์แล้ว') + ' แต่<strong>ยังไม่ได้ระบุชื่อบัญชี</strong> '
           + 'แนะนำให้ระบุชื่อบัญชีเพื่อให้ลูกค้าตรวจสอบความถูกต้องก่อนโอนเงิน';
         warn.style.display = '';
       }

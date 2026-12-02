@@ -102,6 +102,10 @@ npm run e2e:order-total
 - `tests/order-success.spec.js` — สั่งซื้อสำเร็จ: การ์ดสำเร็จ + ลิงก์ชำระเงิน · ปุ่มถูก disable ระหว่างส่ง (area 9/10)
 - `tests/mega-promotion-gift.spec.js` — Mega workflow หนึ่ง order: best-price/outpriced promotions, gift quantities, checkout totals, success popup, token order-view และ stocks
 - `tests/promotion-order-total.spec.js` — conditional order-total promotion: preview, cart display, checkout total, persisted snapshot และ stock
+- `tests/layout-style.spec.js`: สไตล์หน้าแรก classic/cinematic/gallery/night: ช่องโปรไฟล์, การ์ด, ปุ่มรายละเอียด, ตะกร้า, ไม่ล้นจอ (มือถือ + เดสก์ท็อป)
+- `tests/unified-items.spec.js`: โปรและกฎของแถมรูปแบบใหม่ (`target_type: items`, `condition_type: required_items`): การ์ด "เพิ่มอีก N ชิ้น", ป้าย "ทุกตัวเลือก", เงื่อนไขทั้งสินค้านับรวมทุกตัวเลือก, ส่วนลดลงทุกตัวเลือก, ยอด checkout, สต็อก และ order-view
+- `tests/unpaid-expiry.spec.js`: order ค้างจ่ายเกิน `unpaid_hold_hours`: ถูกยกเลิกอัตโนมัติ, คืนสต็อก, order-view แสดง "ยกเลิกแล้ว" และอัปโหลดสลิปได้ `ORDER_EXPIRED` (skip เองถ้าปิดฟีเจอร์หรือยังอยู่ในช่วง grace)
+- `tests/payment-custom-qr.spec.js`: โหมดชำระเงิน QR อัปโหลดเอง: order-view แสดงรูป QR ของร้าน, ซ่อนเบอร์พร้อมเพย์, เตือนให้กรอกยอดเอง **เปลี่ยน payment config ทั้งร้านชั่วคราว** จึงรันเฉพาะเมื่อตั้ง `E2E_ALLOW_PAYMENT_CONFIG=1` (backup/restore อัตโนมัติ)
 
 Mega spec ต้องรันบน dedicated QA deployment ที่ไม่มี promotion `target=all` หรือ min-subtotal gift จากข้อมูลภายนอกมารบกวนผลลัพธ์ ตัว test สร้าง fixture ผ่าน QA RPC และ cleanup order/promotion/gift/rule/product/shipping แม้ assertion หลัง submit ล้ม
 
@@ -114,5 +118,5 @@ Mega spec ต้องรันบน dedicated QA deployment ที่ไม่
   ที่ backend ส่งกลับ (เช่น "มีสินค้าที่ยังไม่ได้กำหนดวิธีจัดส่ง") — เป็นจุดที่ควรปรับปรุงใน production ภายหลัง
 
 ก่อนเริ่ม suite จะเรียก `e2eCleanupAllCheckoutWarningFixturesRpc()` เพื่อล้าง fixture `E2E-...` ที่ค้างจากรอบก่อน
-spec ทั่วไปใช้ `e2ePrepareCheckoutWarningFixtureRpc()` ส่วน mega และ order-total ใช้ fixture RPC เฉพาะของตน
+spec ทั่วไปใช้ `e2ePrepareCheckoutWarningFixtureRpc()` ส่วน mega, order-total และ unified-items ใช้ fixture RPC เฉพาะของตน; unpaid-expiry ใช้ mutation `order-expire` และ payment-custom-qr ใช้ `e2eSetPaymentModeFixtureRpc` / `e2eRestorePaymentConfigRpc`
 ทุก spec รอจนสินค้าขึ้นบนหน้าร้านจริงก่อนเริ่มกด UI และ cleanup ข้อมูลของ run ใน `afterEach`

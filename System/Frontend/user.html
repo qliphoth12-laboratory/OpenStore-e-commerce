@@ -12,7 +12,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <style>
 
-    .pill { border-radius: 999px; }
+    .pill { border-radius: var(--radius, 6px); }
     .empty-state { text-align: center; padding: 3rem 1rem; color: var(--muted); }
     .empty-state > i { font-size: 2.5rem; display: block; margin-bottom: .75rem; opacity: .4; }
     .empty-state-cta { display:inline-flex; align-items:center; }
@@ -20,21 +20,53 @@
 
     .user-table th { font-size: .8rem; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); vertical-align: middle; }
     .user-table td { font-size: .875rem; vertical-align: middle; }
-    .badge-role { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 600; padding: .2rem .55rem; border-radius: 999px; }
-    .badge-admin  { background: #111827; color: #fff; }
-    .badge-viewer { background: #f1f5f9; color: #4b5563; border: 1px solid #e5e7eb; }
-    .badge-owner  { background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; }
-    .badge-otp-on  { background: #f0fdf4; color: #16a34a; border: 1px solid #bbf7d0; }
-    .badge-otp-off { color: #9ca3af; font-weight: 500; }
+    .badge-role { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: .2rem .55rem; border-radius: 999px; }
+    .badge-admin  { background: var(--ink); color: #fff; }
+    .badge-viewer { background: var(--surface-subtle); color: var(--ink-secondary); border: 1px solid var(--border); }
+    .badge-owner  { background: var(--surface-subtle); color: var(--ink-secondary); border: 1px solid var(--border); }
+    .badge-otp-on  { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+    .badge-otp-off { color: var(--ink-muted); font-weight: 500; }
     .table-loading-overlay { position:absolute; inset:0; background:rgba(255,255,255,.6); display:flex; align-items:center; justify-content:center; z-index:10; pointer-events:none; }
-    .table-loading-overlay .spinner-border { width:1.75rem; height:1.75rem; border-width:.2rem; color:#6b7280; }
+    .table-loading-overlay .spinner-border { width:1.75rem; height:1.75rem; border-width:.2rem; color:var(--ink-muted); }
     .tbl-wrap-pos { position:relative; }
     tbody.is-loading { opacity:.5; pointer-events:none; }
   </style>
 </head>
 <body>
 <script>window._EXEC_URL = '<?!= execUrl ?>';</script>
-<?!= include('admin-shared') ?>
+<?!= include_('admin-shared') ?>
+<style>
+/* Page-specific visual refinements; behavior and copy remain in place. */
+main .panel {
+  overflow:hidden
+}
+main .panel>.mb-3:first-child {
+  padding-bottom:var(--space-4);
+  border-bottom:1px solid var(--border)
+}
+.badge-role,.badge-admin,.badge-viewer,.badge-owner,.badge-otp-on,.badge-otp-off {
+  border-radius:4px;
+  font-size:var(--text-xs)
+}
+#userModal .form-label,#emailChangeModal .form-label {
+  color:var(--ink);
+  font-size:var(--text-sm)
+}
+#userModal .small.text-muted,#emailChangeModal .small.text-muted {
+  color:var(--ink-secondary)!important;
+  font-size:13px
+}
+@media(max-width:575.98px) {
+  #userPgBar {
+    gap:var(--space-3)!important
+  }
+  #userPgBar>div {
+    max-width:100%;
+    flex-wrap:wrap
+  }
+}
+</style>
+
 <div class="app">
 
   <!-- Sidebar -->
@@ -93,15 +125,15 @@
           <span class="text-muted small ms-auto" id="resultCount"></span>
         </div>
         <div id="userPgBar" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border)">
-          <div style="font-size:.8rem;color:#6b7280" id="pgInfo"></div>
+          <div style="font-size:.8rem;color:var(--ink-muted)" id="pgInfo"></div>
           <div style="display:flex;align-items:center;gap:8px">
-            <span style="font-size:.8rem;color:#6b7280">แสดง</span>
+            <span style="font-size:.8rem;color:var(--ink-muted)">แสดง</span>
             <select class="form-select form-select-sm" style="width:auto;border-radius:999px" id="pgSize">
               <option value="20" selected>20</option>
               <option value="50">50</option>
               <option value="100">100</option>
             </select>
-            <span style="font-size:.8rem;color:#6b7280">รายการ</span>
+            <span style="font-size:.8rem;color:var(--ink-muted)">รายการ</span>
             <div class="btn-group btn-group-sm" style="margin-left:8px">
               <button class="btn btn-outline-secondary" id="pgPrev">‹</button>
               <button class="btn btn-outline-secondary" id="pgNext">›</button>
@@ -186,7 +218,7 @@
           <div class="mb-3">
             <label class="form-label fw-semibold" style="font-size:.8rem">รหัส OTP (6 หลัก)</label>
             <input type="text" inputmode="numeric" maxlength="6" class="form-control" id="ecOtp"
-              style="text-align:center;letter-spacing:.4em;font-size:1.4rem;font-weight:700" placeholder="――――――">
+              style="text-align:center;letter-spacing: normal;font-size:1.4rem;font-weight:700" placeholder="――――――">
           </div>
           <div id="ecErr2" class="text-danger small d-none mb-2"></div>
           <button type="button" class="btn btn-dark w-100 pill mb-2" id="btnConfirmEmail">

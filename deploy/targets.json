@@ -1,0 +1,14 @@
+{
+  "default": "main",
+  "targets": {
+    "main": {
+      "description": "GAS project ที่ใช้งานอยู่ (มีไฟล์ QA integration ติดตั้งไว้ด้วย)",
+      "scriptId": "1XtBWc67ozQ0FUT1MFlS7Cv1J1SjVceGzg-8KkJtLErLV_0t5UEv1ZRET",
+      "deploymentId": "AKfycbxjro0vBEpO08dehxzOmJqJWpVsiaO54voURqPynaWp8G5hbGTxlu5eHlIDYiGZ8L80",
+      "editorUrl": "https://script.google.com/u/0/home/projects/1XtBWc67ozQ0FUT1MFlS7Cv1J1SjVceGzg-8KkJtLErLV_0t5UEv1ZRET/edit",
+      "sheetUrl": "https://docs.google.com/spreadsheets/d/1qg6UC33pQXIcenp1mLx5yaZEMzCNOLg0Ky9OasJq6Mw/edit",
+      "webAppUrl": "https://script.google.com/macros/s/AKfycbxjro0vBEpO08dehxzOmJqJWpVsiaO54voURqPynaWp8G5hbGTxlu5eHlIDYiGZ8L80/exec",
+      "includeQa": true
+    }
+  }
+}

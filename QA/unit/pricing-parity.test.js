@@ -21,6 +21,15 @@ const EDIT_STORE_HTML = path.join(__dirname, '..', '..', 'System', 'Frontend', '
 // renderProducts, which belong to QA/E2E browser tests instead).
 const FN_NAMES = [
   'money',
+  // shared variant pricing/SKU resolver (calcVariantPrice/_getEffectiveStock delegate to it)
+  '_variantGroupPriceMode',
+  '_variantHasValue',
+  '_variantFindOption',
+  '_variantSkuMap',
+  '_variantStockNumber',
+  'enumerateVariantSelections',
+  'computeVariantUnitPrice',
+  'resolveVariantSku',
   'normalizeVariant',
   'calcVariantPrice',
   '_buildVariantKey',

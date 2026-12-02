@@ -2198,6 +2198,7 @@
           state.currentLogTestId = '';
           renderSummary(summarizeCurrentResults());
           renderCases();
+          saveLastRun(startedAt, '');
           renderRaw({
             ok: true,
             version: state.lastReport && state.lastReport.version,
@@ -2211,6 +2212,7 @@
         const summary = summarizeCurrentResults();
         const endedAt = new Date().toISOString();
         state.lastReport = { ok: true, startedAt, endedAt, summary, results: state.results };
+        saveLastRun(startedAt, endedAt);
         renderRaw(state.lastReport);
         els.progressBar.style.width = '100%';
         els.statusText.textContent = summary.failed
@@ -2275,12 +2277,44 @@
       renderCases();
     });
 
+    // Results live only in this page's memory, and the page can be closed mid-run
+    // (e.g. an embedded browser pane). Keep the latest run in localStorage so a
+    // reopened dashboard still shows what passed/failed and why.
+    function saveLastRun(startedAt, endedAt) {
+      try {
+        const results = state.results.map(r => {
+          const out = { id: r.id, title: r.title, area: r.area, type: r.type, status: r.status, durationMs: r.durationMs, error: r.error };
+          if (r.status === 'failed') out.details = r.details;
+          return out;
+        });
+        let json = JSON.stringify({ savedAt: new Date().toISOString(), startedAt, endedAt, summary: summarizeCurrentResults(), results });
+        if (json.length > 2000000) {
+          json = JSON.stringify({ savedAt: new Date().toISOString(), startedAt, endedAt, summary: summarizeCurrentResults(),
+            results: results.map(r => Object.assign({}, r, { details: undefined })) });
+        }
+        localStorage.setItem('QA_LAST_RUN_V1', json);
+      } catch (_) {}
+    }
+    function restoreLastRun() {
+      if (state.running || state.results.length) return;
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem('QA_LAST_RUN_V1') || 'null'); } catch (_) { saved = null; }
+      if (!saved || !Array.isArray(saved.results) || !saved.results.length) return;
+      state.results = saved.results.map(r => Object.assign({ details: {} }, r));
+      state.lastReport = { ok: true, restored: true, startedAt: saved.startedAt, endedAt: saved.endedAt, summary: saved.summary, results: state.results };
+      renderSummary(summarizeCurrentResults());
+      renderCases();
+      renderRaw(state.lastReport);
+      const when = saved.endedAt ? 'จบเมื่อ ' + new Date(saved.endedAt).toLocaleString('th-TH') : 'ยังไม่จบ (บันทึกล่าสุด ' + new Date(saved.savedAt).toLocaleString('th-TH') + ')';
+      els.statusText.textContent = 'แสดงผลรอบล่าสุดที่บันทึกไว้ · ' + when + ' · กด Load cases เพื่อเริ่มใหม่';
+    }
+
     renderSummary(null);
     renderCases();
     updateAuthState(state.adminToken ? 'Logged in from saved token' : 'Not logged in');
 
     if (gasAvailable()) {
-      loadManifest();
+      Promise.resolve(loadManifest()).then(restoreLastRun, restoreLastRun);
     } else {
       els.statusText.textContent = 'ต้องเปิดไฟล์นี้ผ่าน Apps Script HtmlService เพื่อรันชุดทดสอบ integration';
       els.testList.innerHTML = '<div class="empty">ยังไม่พบ google.script.run จึงแสดงผลทดสอบจริงไม่ได้</div>';
