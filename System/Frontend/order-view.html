@@ -360,7 +360,7 @@
     <div class="row g-3">
       <div class="col-lg-5">
         <div class="panel mb-3" id="paymentPanel">
-          <div class="section-title"><i class="bi bi-qr-code me-1"></i>ชำระเงินผ่าน PromptPay</div>
+          <div class="section-title"><i class="bi bi-qr-code me-1"></i><span id="payPanelTitle">ชำระเงินผ่าน PromptPay</span></div>
           <!-- bg image + QR overlay mode -->
           <div id="payBgSection" class="d-none" style="position:relative;line-height:0;border-radius:8px;overflow:hidden">
             <div id="payBgLoading" class="pay-bg-shimmer" style="display:none"></div>
@@ -376,8 +376,12 @@
               </div>
             </div>
           </div>
-          <div class="mt-2" style="font-size:.78rem;color:var(--muted)">
+          <div class="mt-2" id="payAmountHint" style="font-size:.78rem;color:var(--muted)">
             <i class="bi bi-info-circle me-1"></i>โอนพอดียอดรวม <strong id="totalAmountHint">฿0</strong>
+          </div>
+          <div id="customQrAmountWarn" class="alert alert-warning d-none mt-2 mb-0 d-flex gap-2" role="note" style="font-size:.84rem;border-radius:8px;padding:.6rem .8rem">
+            <i class="bi bi-exclamation-triangle-fill flex-shrink-0" style="margin-top:.15rem"></i>
+            <span>QR นี้<strong>ไม่ได้ระบุยอดเงิน</strong> กรุณากรอกยอด <strong id="customQrAmount" style="font-size:1rem">฿0</strong> เองในแอปธนาคารให้ตรงพอดี</span>
           </div>
           <div id="btnSaveQrWrap" class="mt-2" style="display:none">
             <button id="btnSaveQrImage" onclick="downloadPaymentQrImage()"
@@ -392,7 +396,7 @@
 
           <!-- payment account info — unified, matches gray tone of this panel -->
           <div id="payInfoBar" class="d-none mb-3" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:.55rem .9rem;display:flex;flex-wrap:wrap;gap:.15rem 1.5rem">
-            <div>
+            <div id="payInfoNumberRow">
               <div style="font-size:.68rem;color:#9ca3af"><i class="bi bi-phone me-1"></i>พร้อมเพย์</div>
               <div id="payInfoNumber" style="font-weight:700;font-size:.9rem;color:#374151"></div>
             </div>
@@ -669,7 +673,8 @@
     approved: 'อนุมัติแล้ว',
     shipped: 'จัดส่งแล้ว',
     delivered: 'จัดส่งสำเร็จแล้ว',
-    rejected: 'ปฏิเสธ'
+    rejected: 'ปฏิเสธ',
+    cancelled: 'ยกเลิกแล้ว'
   };
 
   var STATUS_ICON = {
@@ -678,7 +683,8 @@
     approved: 'bi-check-circle-fill',
     shipped: 'bi-truck',
     delivered: 'bi-check-circle-fill',
-    rejected: 'bi-x-circle-fill'
+    rejected: 'bi-x-circle-fill',
+    cancelled: 'bi-slash-circle'
   };
 
   var HISTORY_STATUS_LABEL = {
@@ -688,6 +694,7 @@
     shipped: 'จัดส่งแล้ว',
     delivered: 'จัดส่งสำเร็จ',
     rejected: 'ปฏิเสธ',
+    cancelled: 'ยกเลิก',
     shipping_carrier_changed: 'อัปเดตการจัดส่ง'
   };
 
@@ -811,6 +818,38 @@
       el.appendChild(img);
     }
     document.body.removeChild(tmp);
+  }
+
+  /* QR รูปที่ร้านอัปโหลดเอง (payment_mode = 'custom_qr') ไม่มียอดเงินในตัว */
+  function _isCustomQrMode(payment) {
+    return !!(payment && payment.payment_mode === 'custom_qr' &&
+      (payment.custom_qr_drive_id || payment.custom_qr_url));
+  }
+  function _putQrImage(el, src) {
+    el.innerHTML = '';
+    if (!src) return;
+    var img = document.createElement('img');
+    img.src = src;
+    img.alt = 'QR สำหรับชำระเงิน';
+    img.style.cssText = 'width:100%;height:auto;display:block;border-radius:inherit;background:#fff';
+    el.appendChild(img);
+  }
+  /** แสดง QR ใน el: PromptPay สร้างพร้อมยอด / custom โหลดรูปจาก Drive (fallback public URL) */
+  function _fillPayQr(el, payment, ppNum, total, size) {
+    var req = (el._qrReq || 0) + 1;
+    el._qrReq = req;
+    if (!_isCustomQrMode(payment)) {
+      _renderQr(el, _promptPayPayload(ppNum, total), size);
+      return;
+    }
+    el.innerHTML = '';
+    var p = payment.custom_qr_drive_id
+      ? driveFileToDataUrl(payment.custom_qr_drive_id)
+      : Promise.resolve(null);
+    p.then(function(dataUrl) {
+      if (el._qrReq !== req) return; // มีการ render ใหม่แล้ว
+      _putQrImage(el, dataUrl || payment.custom_qr_url || '');
+    });
   }
 
   /* ===== Image cache (Drive fileId → base64 dataURL) — IndexedDB ===== */
@@ -1792,19 +1831,25 @@
     total  = _order.total || 0;
     document.getElementById('totalAmountHint').textContent = money(total);
 
-    if ((payment.bg_drive_id || payment.bg_url) && ppNum) {
+    var isCustomQr   = _isCustomQrMode(payment);
+    var hasPayTarget = isCustomQr || !!ppNum;
+    document.getElementById('payPanelTitle').textContent = isCustomQr ? 'สแกน QR เพื่อชำระเงิน' : 'ชำระเงินผ่าน PromptPay';
+    document.getElementById('payAmountHint').classList.toggle('d-none', isCustomQr);
+    document.getElementById('customQrAmount').textContent = money(total);
+    document.getElementById('customQrAmountWarn').classList.toggle('d-none', !isCustomQr);
+
+    if ((payment.bg_drive_id || payment.bg_url) && hasPayTarget) {
       var payBgSec  = document.getElementById('payBgSection');
       var bgImg     = document.getElementById('payBgImg');
       var qrOverlay = document.getElementById('payQrOverlay');
       var payBgLoad = document.getElementById('payBgLoading');
       var payPlain  = document.getElementById('payPlainSection');
-      var ppPayload = _promptPayPayload(ppNum, total);
 
       // Pre-render plain QR hidden — ready to reveal instantly if bg fails or times out
       payPlain.style.display = 'none';
       var qrPlainEl = document.getElementById('qrCanvas');
       document.getElementById('qrNoNumber').classList.add('d-none');
-      _renderQr(qrPlainEl, ppPayload, 200);
+      _fillPayQr(qrPlainEl, payment, ppNum, total, 200);
       qrPlainEl.style.display = '';
 
       // Show background section with shimmer while bg loads
@@ -1814,7 +1859,7 @@
       bgImg.style.visibility = 'hidden';
 
       // Pre-render overlay QR (hidden until bg confirms loaded)
-      _renderQr(qrOverlay, ppPayload, 300);
+      _fillPayQr(qrOverlay, payment, ppNum, total, 300);
       qrOverlay.style.left  = (payment.qr_x  || 50) + '%';
       qrOverlay.style.top   = (payment.qr_y  || 50) + '%';
       qrOverlay.style.width = (payment.qr_size || 25) + '%';
@@ -1902,10 +1947,9 @@
       document.getElementById('payBgSection').classList.add('d-none');
       document.getElementById('payPlainSection').style.display = '';
       qrImg = document.getElementById('qrCanvas');
-      if (ppNum) {
-        const payload = _promptPayPayload(ppNum, total);
+      if (hasPayTarget) {
         document.getElementById('qrNoNumber').classList.add('d-none');
-        _renderQr(qrImg, payload, 200);
+        _fillPayQr(qrImg, payment, ppNum, total, 200);
         qrImg.style.display = '';
       } else {
         qrImg.innerHTML = ''; qrImg.style.display = 'none';
@@ -1916,8 +1960,11 @@
     // Unified payment info bar (both bg-image and plain QR modes)
     var payInfoBar = document.getElementById('payInfoBar');
     var payInfoNameRow = document.getElementById('payInfoNameRow');
-    if (ppNum) {
-      document.getElementById('payInfoNumber').textContent = _fmtPhone(ppNum);
+    // custom QR: ไม่แสดงเบอร์พร้อมเพย์ (QR อาจเป็นบัญชีอื่น) แสดงแค่ชื่อบัญชีถ้ามี
+    var showPpNumber = !isCustomQr && !!ppNum;
+    document.getElementById('payInfoNumberRow').style.display = showPpNumber ? '' : 'none';
+    if (showPpNumber || (isCustomQr && ppName)) {
+      if (showPpNumber) document.getElementById('payInfoNumber').textContent = _fmtPhone(ppNum);
       payInfoBar.classList.remove('d-none');
       if (ppName) {
         document.getElementById('payInfoName').textContent = ppName;
@@ -1930,7 +1977,7 @@
     }
 
     var _saveQrWrap = document.getElementById('btnSaveQrWrap');
-    if (_saveQrWrap) _saveQrWrap.style.display = ppNum ? '' : 'none';
+    if (_saveQrWrap) _saveQrWrap.style.display = hasPayTarget ? '' : 'none';
 
     if (_order.status === 'shipped' || _order.status === 'approved' || _order.status === 'delivered') {
       // Shipped / Approved / Delivered: ซ่อน payment + slip ทั้งหมด แสดง tracking panel
@@ -2336,7 +2383,7 @@
     var btnIcon   = document.getElementById('btnSaveQrIcon');
 
     if (qrNoNum && !qrNoNum.classList.contains('d-none')) {
-      Swal.fire({ icon: 'warning', title: 'ยังไม่ได้ตั้งค่า PromptPay', confirmButtonColor: '#111827' });
+      Swal.fire({ icon: 'warning', title: 'ยังไม่ได้ตั้งค่าการชำระเงิน', confirmButtonColor: '#111827' });
       return;
     }
 
@@ -2350,7 +2397,8 @@
 
     var bgQrReady = bgModeActive
       && payBgImg && payBgImg.style.visibility !== 'hidden'
-      && qrOverlay && qrOverlay.style.display !== 'none';
+      && qrOverlay && qrOverlay.style.display !== 'none'
+      && qrOverlay.children.length > 0; // custom QR loads async
     var plainQrReady = payPlain && payPlain.style.display !== 'none'
       && qrCanvas && qrCanvas.style.display !== 'none'
       && qrCanvas.children.length > 0;
@@ -2428,27 +2476,32 @@
           ctx.scale(sc, sc);
           ctx.drawImage(_bgI, 0, 0, nW, nH);
 
-          /* Overlay is square (QR width% of bg width, height auto = same) */
+          /* Overlay width = QR width% of bg width; height follows the QR image's aspect
+             (generated PromptPay QR is square, an uploaded QR may not be). */
           var pad = 3, rad = 6;
           var oW = _qrWPct * nW;
           var cx = _qrXPct * nW, cy = _qrYPct * nH;
-          var bx = cx - oW / 2, by = cy - oW / 2;
-
-          /* White box with drop-shadow matching CSS box-shadow:0 2px 8px rgba(0,0,0,.18) */
-          ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.18)'; ctx.shadowBlur = 8;
-          ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 2;
-          ctx.fillStyle = '#fff';
-          ctx.beginPath();
-          if (ctx.roundRect) ctx.roundRect(bx, by, oW, oW, rad);
-          else ctx.rect(bx, by, oW, oW);
-          ctx.fill();
-          ctx.restore();
 
           var _qrI = new Image();
           _qrI.onload = function() {
             try {
-              ctx.drawImage(_qrI, bx + pad, by + pad, oW - pad * 2, oW - pad * 2);
+              var inW = oW - pad * 2;
+              var inH = (_qrI.naturalWidth > 0) ? inW * (_qrI.naturalHeight / _qrI.naturalWidth) : inW;
+              var oH = inH + pad * 2;
+              var bx = cx - oW / 2, by = cy - oH / 2;
+
+              /* White box with drop-shadow matching CSS box-shadow:0 2px 8px rgba(0,0,0,.18) */
+              ctx.save();
+              ctx.shadowColor = 'rgba(0,0,0,0.18)'; ctx.shadowBlur = 8;
+              ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 2;
+              ctx.fillStyle = '#fff';
+              ctx.beginPath();
+              if (ctx.roundRect) ctx.roundRect(bx, by, oW, oH, rad);
+              else ctx.rect(bx, by, oW, oH);
+              ctx.fill();
+              ctx.restore();
+
+              ctx.drawImage(_qrI, bx + pad, by + pad, inW, inH);
               _deliverImage(cvs.toDataURL('image/png'));
             } catch(e) {
               Swal.fire({ icon: 'error', title: 'ไม่สามารถบันทึกภาพ QR ได้', text: 'กรุณาลองใหม่อีกครั้ง', confirmButtonColor: '#111827' });

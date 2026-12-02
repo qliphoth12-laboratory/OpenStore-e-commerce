@@ -921,21 +921,21 @@ function getDefaultSiteConfig_() {
       // สไตล์หน้าแรก: classic | cinematic | gallery | night (ดู storefront-layouts.html)
       layoutStyle: "classic", bannerCropBottom: false,
       tagStyle: "current", saleBadgeStyle: "current",
-      bg: "#ffffff",
+      bg: "#121214",
       bgImage: "https://pbs.twimg.com/media/GgbB2mfa8AMKPgh?format=jpg&name=4096x4096", bgImageDriveFileId: "", bgSize: "cover", bgRepeat: "no-repeat", bgPosition: "center", bgAttachment: "fixed",
       brand: { logoSize: 48, gap: 5, nudgeY: -4 },
-      text: "#ffffff",
+      text: "#f4f0ee",
       headerText: "#eedec8",
       headerLinkHover: "#ffffff",
-      headerUnderline: "#ffffff",
+      headerUnderline: "#f2e5cf",
       headerUnderlineH: 1,
-      bannerTitle: "#ffffff",
-      bannerSub: "#b5b5b5",
-      productsTitle: "#faf7eb",
-      cardTitle: "#f7e8cf",
-      cardDesc: "#e8e8e8",
-      price: "#fff8c7",
-      oldPrice: "#c7c7c7",
+      bannerTitle: "#f4f0ee",
+      bannerSub: "#f4f0ee",
+      productsTitle: "#f4f0ee",
+      cardTitle: "#f4f0ee",
+      cardDesc: "#a7a2a3",
+      price: "#f4f0ee",
+      oldPrice: "#777276",
       navBtnBg: "#f2e5cf",
       navBtnText: "#fff0d1",
       navBtnBorder: "#fff2d6",
@@ -946,53 +946,53 @@ function getDefaultSiteConfig_() {
       navBtnHoverBorder: "#ffffff",
       navBtnHoverOpacity: 0.95,
       navBtnHoverBorderW: 1,
-      sidebarBg: "#0c0c0d",
-      sidebarOpacity: 0.95,
+      sidebarBg: "#121214",
+      sidebarOpacity: 1,
       sidebarBlur: 4,
-      sidebarNameColor: "#ffffff",
-      sidebarDescColor: "#a0aec0",
-      sidebarHoverColor: "#f5f5f5",
-      sidebarDividerColor: "#374151",
-      sidebarPillColor: "#e5e7eb",
-      sidebarPillOpacity: 0.85,
-      sidebarPillBg: "#1f2937",
-      sidebarPillBorderColor: "#374151",
+      sidebarNameColor: "#f4f0ee",
+      sidebarDescColor: "#a7a2a3",
+      sidebarHoverColor: "#222226",
+      sidebarDividerColor: "#383438",
+      sidebarPillColor: "#f4f0ee",
+      sidebarPillOpacity: 1,
+      sidebarPillBg: "#222226",
+      sidebarPillBorderColor: "#383438",
       sidebarPillBorderWidth: 0,
-      sidebarPillHoverText: "#000000",
+      sidebarPillHoverText: "#f2e5cf",
       sidebarPillHoverBorder: "#ffffff",
       sidebarPillHoverBorderW: 0,
       sidebarPillHoverOpacity: 1,
-      headerBg: "linear-gradient(to bottom,   rgba(0,0,0,.65) 0%,   rgba(0,0,0,.45) 40%,   rgba(0,0,0,.15) 75%,   rgba(0,0,0,0) 100%)",
-      bannerMask: "linear-gradient(to right, rgba(15, 23, 42, 0.75) 0%, rgba(15, 23, 42, 0.55) 40%, rgba(15, 23, 42, 0.15) 75%, rgba(15, 23, 42, 0) 100%)",
+      headerBg: "#121214",
+      bannerMask: "linear-gradient(to bottom, rgba(0,0,0,.06) 37%, rgba(6,6,8,.16) 56%, rgba(6,6,8,.83) 100%)",
       bannerParallax: { enabled: false, strength: 0.35, scale: 1.08, start: "bottom" },
-      cardBg: "#414348",
-      cardBorder: "#b8b8b8",
-      cardOpacity: 0.3,
+      cardBg: "#1a1a1e",
+      cardBorder: "#383438",
+      cardOpacity: 1,
       cardBorderW: 1,
-      cardHoverBg: "#000000",
-      cardHoverOpacity: 0.3,
-      cardHoverBorder: "#e5e7eb",
+      cardHoverBg: "#222226",
+      cardHoverOpacity: 1,
+      cardHoverBorder: "#777276",
       cardHoverBorderW: 1,
-      accent: "#ffffff",
-      ctaBg: "#111827",
+      accent: "#f2e5cf",
+      ctaBg: "#0f0f11",
       ctaText: "#fbeac6",
       ctaBorder: "#fde5c4",
-      ctaOpacity: 0,
+      ctaOpacity: 0.45,
       ctaBorderW: 1,
-      ctaHoverBg: "#191a1a",
-      ctaHoverText: "#ffffff",
-      ctaHoverBorder: "#ffffff",
-      ctaHoverOpacity: 0.95,
+      ctaHoverBg: "#f2e5cf",
+      ctaHoverText: "#121214",
+      ctaHoverBorder: "#f2e5cf",
+      ctaHoverOpacity: 1,
       ctaHoverBorderW: 1,
-      addBg: "#19191a",
-      addText: "#ffffff",
-      addBorder: "#2f3032",
-      addOpacity: 0.95,
+      addBg: "#1a1a1e",
+      addText: "#f4f0ee",
+      addBorder: "#383438",
+      addOpacity: 0,
       addBorderW: 1,
-      addHoverBg: "#000000",
-      addHoverText: "#fff0d6",
-      addHoverBorder: "#ffecd1",
-      addHoverOpacity: 0,
+      addHoverBg: "#f2e5cf",
+      addHoverText: "#121214",
+      addHoverBorder: "#f2e5cf",
+      addHoverOpacity: 1,
       addHoverBorderW: 1,
       detail: {
         bg: "#ffffff", bgOpacity: 0.95,
@@ -1006,47 +1006,48 @@ function getDefaultSiteConfig_() {
           selectedBg: "#111827", selectedBgOpacity: 1, selectedText: "#ffffff", selectedBorder: "#111827", selectedBorderW: 1, selectedOpacity: 1
         },
         qty: {
-          bg: "#1c1e21", bgOpacity: 0.2, text: "#0b0e14", numText: "#111827", border: "#cbd5e1", borderW: 1, opacity: 1,
+          bg: "#ffffff", bgOpacity: 1, text: "#0b0e14", numText: "#111827", border: "#cbd5e1", borderW: 1, opacity: 1,
           hoverBg: "#111827", hoverBgOpacity: 0.1, hoverText: "#111827", hoverBorder: "#94a3b8", hoverBorderW: 1, hoverOpacity: 1
         },
         add: {
-          bg: "#374151", bgOpacity: 1, text: "#ffffff", border: "#374151", borderW: 1, opacity: 1,
+          bg: "#333333", bgOpacity: 1, text: "#ffffff", border: "#374151", borderW: 1, opacity: 1,
           hoverBg: "#000000", hoverBgOpacity: 0, hoverText: "#111827", hoverBorder: "#111827", hoverBorderW: 1, hoverOpacity: 1,
           height: 40, radius: 12
         },
         groupBox: { bg: "#ffffff", bgOpacity: 1, border: "#dedede", label: "#111827" },
         price: { color: "#ef4444" },
         badge: { bg: "#374151", text: "#ffffff" },
-        stock: { text: "#6b7280", dot: "#9ca3af", lowText: "#c2410c", lowDot: "#f97316" }
+        stock: { text: "#6b7280", dot: "#9ca3af", lowText: "#c2410c", lowDot: "#f97316" },
+        checkoutSummary: { bg: "#ffffff", bgOpacity: 1, border: "#dedede" }
       },
-      sortBg: "#2b2b2b",
-      sortOpacity: 0.25,
-      sortText: "#ffffff",
-      sortHoverText: "#ffd780",
+      sortBg: "#1a1a1e",
+      sortOpacity: 1,
+      sortText: "#f4f0ee",
+      sortHoverText: "#f2e5cf",
       sortHoverBg: "rgba(0, 0, 0, 0.06)",
-      sortActiveBg: "#111827",
-      sortActiveText: "#ffffff",
+      sortActiveBg: "#f2e5cf",
+      sortActiveText: "#121214",
       sortPressedBg: "#0f172a",
       sortPressedText: "#ffffff",
       sortFocusRing: "rgba(17, 24, 39, 0.25)",
-      footerBg: "#000000",
-      footerText: "#9aa1ad",
-      footerLink: "#e5e7eb",
-      footerBorder: "#000000",
+      footerBg: "#121214",
+      footerText: "#a7a2a3",
+      footerLink: "#f4f0ee",
+      footerBorder: "#383438",
       promoCard: {
-        badgeBg: "#ffffff",
-        badgeText: "#000000",
+        badgeBg: "#f2e5cf",
+        badgeText: "#121214",
         badgeBorderRadius: "999px",
-        containerBg: "#ffffff",
+        containerBg: "#1a1a1e",
         containerBorder: "#575757",
         containerBorderRadius: "12px",
-        containerText: "#566c8f",
+        containerText: "#f4f0ee",
         containerMutedText: "#94a3b8",
-        saleColor: "#5b83ae",
-        saveColor: "#16a34a",
-        cardCdText: "#ffffff",
-        cardCdBg: "transparent",
-        cardCdIcon: "#ffffff",
+        saleColor: "#f2e5cf",
+        saveColor: "#ef4444",
+        cardCdText: "#f2e5cf",
+        cardCdBg: "#222226",
+        cardCdIcon: "#f2e5cf",
         boxCdText: "#7a7a7a",
         boxCdBg: "transparent",
         boxCdIcon: "#545454",
@@ -1139,6 +1140,9 @@ function buildConfigWithProducts_() {
   try {
     var _pp = readPaymentConfig_();
     cfg.payment = {
+      payment_mode:       normalizePaymentMode_(_pp.payment_mode),
+      custom_qr_drive_id: _pp.custom_qr_drive_id || '',
+      custom_qr_url:      _pp.custom_qr_url      || '',
       promptpay_number: _pp.promptpay_number || '',
       promptpay_name:   _pp.promptpay_name   || '',
       bg_drive_id:      _pp.bg_drive_id      || '',
@@ -1208,6 +1212,12 @@ function savePaymentConfig_(token, payload) {
       if (!ppnR.ok) return { ok:false, error:ppnR.error };
       p.promptpay_name = ppnR.value;
     }
+    if (p.payment_mode !== undefined && PAYMENT_MODES.indexOf(String(p.payment_mode)) < 0) {
+      return { ok:false, error:'รูปแบบการชำระเงินไม่ถูกต้อง' };
+    }
+    if (p.custom_qr_image && ['file','remove'].indexOf(String(p.custom_qr_image.mode)) < 0) {
+      return { ok:false, error:'ข้อมูลรูป QR ไม่ถูกต้อง' };
+    }
     // --- END VALIDATION ---
     const cur = readPaymentConfig_();
     let bgDriveId = cur.bg_drive_id || '';
@@ -1220,7 +1230,26 @@ function savePaymentConfig_(token, payload) {
       if (bgDriveId) deleteDriveFileSafe_(bgDriveId);
       bgDriveId = ''; bgUrl = '';
     }
+    const mode = p.payment_mode !== undefined ? String(p.payment_mode) : normalizePaymentMode_(cur.payment_mode);
+    let qrDriveId = cur.custom_qr_drive_id || '';
+    let qrUrl     = cur.custom_qr_url      || '';
+    const wantsQrRemove = !!(p.custom_qr_image && p.custom_qr_image.mode === 'remove');
+    const wantsQrUpload = !!(p.custom_qr_image && p.custom_qr_image.mode === 'file');
+    // ตรวจก่อนแตะ Drive: โหมด QR เองต้องมีรูป QR (ใหม่ หรือของเดิมที่ไม่ได้สั่งลบ)
+    if (mode === 'custom_qr' && !wantsQrUpload && (wantsQrRemove || !(qrDriveId || qrUrl))) {
+      return { ok:false, error:'กรุณาอัปโหลดรูป QR ก่อนบันทึก' };
+    }
+    if (wantsQrUpload) {
+      const newQrId = uploadValidatedImage_(p.custom_qr_image.base64, p.custom_qr_image.filename||'payment-qr.png', p.custom_qr_image.contentType||'image/png', getFolderIdCached_(FOLDER_STORE), true, { maxBytes:2*1024*1024, allowGif:false });
+      if (qrDriveId && qrDriveId !== newQrId) deleteDriveFileSafe_(qrDriveId);
+      qrDriveId = newQrId; qrUrl = publicUrl_(newQrId);
+    } else if (wantsQrRemove) {
+      if (qrDriveId) deleteDriveFileSafe_(qrDriveId);
+      qrDriveId = ''; qrUrl = '';
+    }
     const merged = {
+      payment_mode: mode,
+      custom_qr_drive_id: qrDriveId, custom_qr_url: qrUrl,
       promptpay_number: p.promptpay_number !== undefined ? String(p.promptpay_number||'') : (cur.promptpay_number||''),
       promptpay_name:   p.promptpay_name   !== undefined ? String(p.promptpay_name  ||'') : (cur.promptpay_name  ||''),
       bg_drive_id: bgDriveId, bg_url: bgUrl,
@@ -1233,7 +1262,8 @@ function savePaymentConfig_(token, payload) {
       enqueueLog_('payment.config.update', { category:['configuration'], type:['change'],
         outcome:'success', route:'payment', rpc:'verifyPaymentOtpAndSaveRpc',
         userId:sess.userId, sessionId:token,
-        meta:{ has_promptpay: !!merged.promptpay_number } }, sess.logCtx);
+        meta:{ has_promptpay: !!merged.promptpay_number, payment_mode: merged.payment_mode,
+               has_custom_qr: !!(merged.custom_qr_drive_id || merged.custom_qr_url) } }, sess.logCtx);
     }
     return __pcResult;
   } catch(err) { return { ok:false, error:String(err) }; }
@@ -1569,7 +1599,9 @@ function paymentOtpPayloadHash_(payload) {
     qr_x: Math.round(Number(p.qr_x || 0) * 10) / 10,
     qr_y: Math.round(Number(p.qr_y || 0) * 10) / 10,
     qr_size: Number(p.qr_size || 0),
-    bg_mode: String(bg.mode || '')
+    bg_mode: String(bg.mode || ''),
+    payment_mode: String(p.payment_mode || ''),
+    custom_qr_mode: String((p.custom_qr_image || {}).mode || '')
   };
   return otpPayloadHash_(stable);
 }
@@ -2362,7 +2394,15 @@ function sheetStore_() {
 }
 
 /* ---------- Payment config sheet (single row, columnar) ---------- */
-const PAYMENT_HEADERS = ['id','promptpay_number','promptpay_name','bg_drive_id','bg_url','qr_x','qr_y','qr_size','updated_at','updated_by'];
+const PAYMENT_HEADERS = ['id','promptpay_number','promptpay_name','bg_drive_id','bg_url','qr_x','qr_y','qr_size','updated_at','updated_by','payment_mode','custom_qr_drive_id','custom_qr_url'];
+// payment_mode: 'promptpay' (default: QR สร้างจากเบอร์พร้อมยอดของแต่ละ order) |
+//               'custom_qr' (รูป QR ที่ร้านอัปโหลดเอง ระบบใส่ยอดเงินให้อัตโนมัติไม่ได้)
+const PAYMENT_MODES = ['promptpay', 'custom_qr'];
+
+function normalizePaymentMode_(v) {
+  var m = String(v || '').trim();
+  return PAYMENT_MODES.indexOf(m) >= 0 ? m : 'promptpay';
+}
 
 function sheetPayment_() {
   const ss = ss_();
@@ -2370,15 +2410,25 @@ function sheetPayment_() {
   if (sh.getLastRow() === 0) {
     sh.appendRow(PAYMENT_HEADERS);
     sh.getRange(1, 1, 1, PAYMENT_HEADERS.length).setFontWeight('bold');
+  } else {
+    // Sheet เก่าสร้างก่อนมีคอลัมน์ payment_mode/custom_qr_* จึงเติม header ที่ขาดต่อท้าย
+    const lastCol = sh.getLastColumn();
+    if (lastCol < PAYMENT_HEADERS.length) {
+      const missing = PAYMENT_HEADERS.slice(lastCol);
+      sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
+    }
   }
   if (sh.getLastRow() < 2) {
-    sh.appendRow([PAYMENT_ROW_ID, '', '', '', '', 50, 50, 25, '', '']);
+    sh.appendRow([PAYMENT_ROW_ID, '', '', '', '', 50, 50, 25, '', '', 'promptpay', '', '']);
   }
   return sh;
 }
 
 function _paymentRowToObj_(row) {
   return {
+    payment_mode:       normalizePaymentMode_(row[10]),
+    custom_qr_drive_id: String(row[11] || ''),
+    custom_qr_url:      String(row[12] || ''),
     promptpay_number: String(row[1] || ''),
     promptpay_name:   String(row[2] || ''),
     bg_drive_id:      String(row[3] || ''),
@@ -2394,7 +2444,16 @@ function _paymentRowToObj_(row) {
 function readPaymentConfig_() {
   const cache = CacheService.getScriptCache();
   const cached = cache.get(CACHE_PAYMENT_CFG);
-  if (cached) { try { return JSON.parse(cached); } catch(_) {} }
+  if (cached) {
+    try {
+      const c = JSON.parse(cached);
+      // cache entry เขียนก่อนมีคอลัมน์โหมด จึงเติมค่าเริ่มต้นให้ครบ
+      c.payment_mode = normalizePaymentMode_(c.payment_mode);
+      c.custom_qr_drive_id = c.custom_qr_drive_id || '';
+      c.custom_qr_url = c.custom_qr_url || '';
+      return c;
+    } catch(_) {}
+  }
   const sh = sheetPayment_();
   const row = sh.getRange(2, 1, 1, PAYMENT_HEADERS.length).getValues()[0];
   const obj = _paymentRowToObj_(row);
@@ -2415,7 +2474,10 @@ function writePaymentConfig_(obj, actorEmail) {
     (obj.qr_y    !== undefined && obj.qr_y    !== '') ? Number(obj.qr_y)    : 50,
     (obj.qr_size !== undefined && obj.qr_size !== '') ? Number(obj.qr_size) : 25,
     now,
-    String(actorEmail || '')
+    String(actorEmail || ''),
+    normalizePaymentMode_(obj.payment_mode),
+    String(obj.custom_qr_drive_id || ''),
+    String(obj.custom_qr_url || '')
   ];
   // promptpay_number ต้องเก็บเป็นข้อความ (plain text) ไม่งั้น Sheets จะแปลงเลขที่ขึ้นต้น
   sh.getRange(2, 2).setNumberFormat('@');

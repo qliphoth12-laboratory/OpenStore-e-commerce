@@ -1161,10 +1161,13 @@ function loadPaymentStatus() {
     var hasNumber = !!(String(p.promptpay_number || '').replace(/\D/g, ''));
     var hasName   = !!(String(p.promptpay_name || '').trim());
     var hasBg     = !!(p.bg_drive_id || p.bg_url);
+    var isCustom  = p.payment_mode === 'custom_qr';
+    var hasCustomQr = !!(p.custom_qr_drive_id || p.custom_qr_url);
+    var ready     = isCustom ? hasCustomQr : hasNumber;
 
     // Status badge
     if (badge) {
-      if (hasNumber) {
+      if (ready) {
         badge.innerHTML = '<i class="bi bi-check-circle-fill"></i>ตั้งค่าแล้ว';
         badge.classList.add('is-ok'); badge.classList.remove('is-warn');
       } else {
@@ -1177,8 +1180,13 @@ function loadPaymentStatus() {
     // Detail checks (no sensitive values shown — only configured / not)
     if (checks) {
       var rows = [
-        { label:'เลขพร้อมเพย์', ok:hasNumber,
-          status: hasNumber ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า (จำเป็น)' },
+        { label:'รูปแบบการชำระเงิน', ok:true,
+          status: isCustom ? 'อัปโหลด QR เอง (ลูกค้ากรอกยอดเอง)' : 'PromptPay (ใส่ยอดอัตโนมัติ)' },
+        isCustom
+          ? { label:'รูป QR', ok:hasCustomQr,
+              status: hasCustomQr ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้อัปโหลด (จำเป็น)' }
+          : { label:'เลขพร้อมเพย์', ok:hasNumber,
+              status: hasNumber ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า (จำเป็น)' },
         { label:'ชื่อบัญชี', ok:hasName,
           status: hasName ? 'ตั้งค่าแล้ว' : 'ยังไม่ได้ตั้งค่า (แนะนำ)' },
         { label:'รูปพื้นหลัง QR', ok:hasBg, optional:true,
@@ -1197,17 +1205,19 @@ function loadPaymentStatus() {
     }
 
     // Warning / OK strip
-    if (!hasNumber) {
+    if (!ready) {
       if (warn) {
         document.getElementById('paymentStatusWarnText').innerHTML =
-          'ยังไม่ได้ตั้งค่าการชำระเงิน — <strong>ลูกค้าจะยังชำระเงินไม่ได้</strong> '
-          + 'กรุณาตั้งค่าเลขพร้อมเพย์ในหน้า “ตั้งค่าการชำระเงิน” ให้เรียบร้อยก่อนเปิดรับคำสั่งซื้อจริง';
+          'ยังไม่ได้ตั้งค่าการชำระเงิน <strong>ลูกค้าจะยังชำระเงินไม่ได้</strong> '
+          + (isCustom
+              ? 'กรุณาอัปโหลดรูป QR ในหน้า “ตั้งค่าการชำระเงิน” ให้เรียบร้อยก่อนเปิดรับคำสั่งซื้อจริง'
+              : 'กรุณาตั้งค่าเลขพร้อมเพย์ในหน้า “ตั้งค่าการชำระเงิน” ให้เรียบร้อยก่อนเปิดรับคำสั่งซื้อจริง');
         warn.style.display = '';
       }
     } else if (!hasName) {
       if (warn) {
         document.getElementById('paymentStatusWarnText').innerHTML =
-          'ตั้งค่าเลขพร้อมเพย์แล้ว แต่<strong>ยังไม่ได้ระบุชื่อบัญชี</strong> '
+          (isCustom ? 'อัปโหลดรูป QR แล้ว' : 'ตั้งค่าเลขพร้อมเพย์แล้ว') + ' แต่<strong>ยังไม่ได้ระบุชื่อบัญชี</strong> '
           + 'แนะนำให้ระบุชื่อบัญชีเพื่อให้ลูกค้าตรวจสอบความถูกต้องก่อนโอนเงิน';
         warn.style.display = '';
       }

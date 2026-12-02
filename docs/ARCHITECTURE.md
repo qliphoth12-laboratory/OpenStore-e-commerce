@@ -56,7 +56,7 @@ Apps Script RPC functions
 | `System/Frontend/promotion.html` | จัดการ promotion rules |
 | `System/Frontend/gift.html` | จัดการ gift item และ gift rule |
 | `System/Frontend/shipping-page.html` | จัดการบริษัทขนส่ง วิธีส่ง และ provider tracking |
-| `System/Frontend/payment.html` | ตั้งค่า PromptPay QR และภาพพื้นหลังการชำระเงิน |
+| `System/Frontend/payment.html` | ตั้งค่าการชำระเงิน (PromptPay QR หรืออัปโหลด QR เอง) และภาพพื้นหลังการชำระเงิน |
 | `System/Frontend/user.html` | จัดการผู้ใช้หลังบ้าน |
 | `System/Frontend/system.html` | ตั้งค่าระบบ เช่น Script Properties, logging, key rotation |
 | `System/Frontend/order-view.html` | หน้าลูกค้าสำหรับดู order ผ่าน token และอัปโหลดสลิป |
@@ -128,7 +128,7 @@ Frontend เป็น HTML files ที่มี JavaScript อยู่ใน�
 - **โปรไฟล์ร้าน** (`aside.profile-sidebar`) ถูก "ย้าย" (ไม่ clone) ไปช่องของสไตล์: cinematic → `#sfAbout` ท้ายรายการสินค้า,
   gallery → `#sfAboutBar` ใต้แบนเนอร์, night → `#sfHeroProfile` ล่างแบนเนอร์; classic ย้ายกลับที่ comment placeholder
 - **สี**: ไฟล์นี้กำหนดแค่การจัดวาง สีทั้งหมดยังมาจาก theme ของร้าน; ปุ่ม "ใช้ชุดสีแนะนำ" เขียน `getLayoutPreset(style)` ลงช่องในฟอร์ม (บันทึกเมื่อกดนำไปใช้)
-- **Gallery** แสดงแถบประกาศแคมเปญของแถมแรก (`_giftCampaignsCache`, โหลดหลังหน้าแสดงผล)
+- ไม่มีสไตล์ใดแสดงแคมเปญของแถมบนหน้าแรก (ไม่มีแถบประกาศ/โน้ตในโปรไฟล์) ลูกค้าเปิดดูผ่านปุ่ม "ของแถม" บน header
 - `theme.bannerCropBottom` ตัดขอบล่างรูปแบนเนอร์ (รูปสูง 125% ชิดบน) ใช้ได้ทุกสไตล์
 - ทดสอบ: `?layout=x` (ไม่บันทึก), `QA/unit/layout-style.test.js`, `QA/E2E/tests/layout-style.spec.js`, `npm run e2e:layouts`
 - บน GAS หน้าอยู่ใน iframe ที่ไม่เห็น query — `doGet` อ่าน `?layout=` แล้วส่งผ่าน `data-layout-override` (ไม่ใช้กับ `preview=1`)
@@ -313,6 +313,10 @@ Google Sheets เป็นฐานข้อมูลหลัก ทุก shee
 | `bg_drive_id`, `bg_url` | ภาพพื้นหลัง/ภาพประกอบการชำระเงิน |
 | `qr_x`, `qr_y`, `qr_size` | ตำแหน่งและขนาด QR บนภาพ |
 | `updated_at`, `updated_by` | audit metadata |
+| `payment_mode` | `promptpay` (ค่าเริ่มต้น: สร้าง QR พร้อมยอดของแต่ละ order) / `custom_qr` (รูป QR ที่ร้านอัปโหลดเอง ไม่มียอดเงิน ลูกค้าต้องกรอกเอง) ค่าว่าง/ไม่รู้จักถือเป็น `promptpay` |
+| `custom_qr_drive_id`, `custom_qr_url` | รูป QR ของโหมด `custom_qr` (โฟลเดอร์ `store/`, ≤ 2 MB) ใช้ตำแหน่ง `qr_x/qr_y/qr_size` เดียวกันเมื่อมีภาพพื้นหลัง |
+
+คอลัมน์ 3 ตัวท้ายเพิ่มทีหลัง: `sheetPayment_()` เติม header ที่ขาดให้ sheet เดิมอัตโนมัติ. บันทึกโหมด `custom_qr` โดยไม่มีรูป QR จะถูกปฏิเสธ; สลับโหมดไม่ลบข้อมูลของอีกโหมด. payment.html ขึ้น popup เตือนเมื่อเลือกโหมด QR เอง และ order-view แสดงกล่องเตือนให้ลูกค้ากรอกยอดเอง
 
 การแก้ payment config เป็น owner-only และมี OTP flow แยกเพื่อป้องกัน admin ทั่วไปเปลี่ยนบัญชีรับเงิน
 

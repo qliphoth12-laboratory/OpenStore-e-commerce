@@ -70,7 +70,44 @@ main .small.text-muted {
   color:var(--ink-secondary)!important;
   font-size:13px
 }
+.pay-mode-group {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:var(--space-2, 8px)
+}
+.pay-mode-opt {
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  padding:10px 12px;
+  border:1px solid var(--border);
+  border-radius:6px;
+  background:var(--surface-subtle);
+  cursor:pointer;
+  transition:border-color .15s,background .15s
+}
+.pay-mode-opt:hover { border-color:var(--focus) }
+.btn-check:checked + .pay-mode-opt {
+  border-color:var(--ink, #111827);
+  background:var(--info-bg);
+  box-shadow:inset 0 0 0 1px var(--ink, #111827)
+}
+.btn-check:focus-visible + .pay-mode-opt { outline:2px solid var(--focus); outline-offset:2px }
+.pay-mode-title { font-weight:600; font-size:14px }
+.pay-mode-sub { font-size:12px; color:var(--ink-secondary) }
+.pay-mode-tag {
+  font-size:11px;
+  font-weight:600;
+  padding:1px 6px;
+  border-radius:999px;
+  background:var(--surface, #fff);
+  border:1px solid var(--border);
+  color:var(--ink-secondary);
+  margin-left:4px
+}
+#previewQrImg img.custom-qr { background:#fff }
 @media(max-width:575.98px) {
+  .pay-mode-group { grid-template-columns:1fr }
   main .panel {
     padding:var(--space-4)!important
   }
@@ -133,13 +170,57 @@ main .small.text-muted {
         <!-- ===== Left: Form ===== -->
         <div class="col-lg-5">
           <div class="panel p-3 mb-3">
-            <div class="section-label mb-3"><i class="bi bi-credit-card me-1"></i>PromptPay</div>
+            <div class="section-label mb-3"><i class="bi bi-credit-card me-1"></i>รูปแบบการชำระเงิน</div>
 
-            <div class="mb-3">
-              <label class="form-label small fw-semibold">เบอร์โทร</label>
-              <input type="text" class="form-control" id="ppNumber" placeholder="0812345678"
-                oninput="onPpNumberChange()">
+            <div class="pay-mode-group mb-3" role="radiogroup" aria-label="รูปแบบการชำระเงิน">
+              <input type="radio" class="btn-check" name="payMode" id="payModePromptpay" value="promptpay" checked onchange="onPayModeChange(this.value)">
+              <label class="pay-mode-opt" for="payModePromptpay">
+                <span class="pay-mode-title"><i class="bi bi-qr-code me-1"></i>PromptPay <span class="pay-mode-tag">แนะนำ</span></span>
+                <span class="pay-mode-sub">สร้าง QR พร้อมยอดเงินของแต่ละคำสั่งซื้ออัตโนมัติ</span>
+              </label>
+              <input type="radio" class="btn-check" name="payMode" id="payModeCustom" value="custom_qr" onchange="onPayModeChange(this.value)">
+              <label class="pay-mode-opt" for="payModeCustom">
+                <span class="pay-mode-title"><i class="bi bi-upload me-1"></i>อัปโหลด QR เอง</span>
+                <span class="pay-mode-sub">ใช้รูป QR ของร้าน ลูกค้าต้องกรอกยอดเงินเอง</span>
+              </label>
             </div>
+
+            <!-- PromptPay-only fields -->
+            <div id="ppOnlyBlock">
+              <div class="mb-3">
+                <label class="form-label small fw-semibold">เบอร์โทร</label>
+                <input type="text" class="form-control" id="ppNumber" placeholder="0812345678"
+                  oninput="onPpNumberChange()">
+              </div>
+            </div>
+
+            <!-- Custom-QR-only fields -->
+            <div id="customQrBlock" class="d-none">
+              <div class="alert alert-warning d-flex gap-2 small mb-3" style="border-radius:8px">
+                <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1"></i>
+                <span>QR ที่อัปโหลดเอง<strong>ไม่มียอดเงินในตัว</strong> ระบบจะใส่ยอดของแต่ละคำสั่งซื้อให้อัตโนมัติไม่ได้ ลูกค้าต้องกรอกยอดเองในแอปธนาคาร กรุณาตรวจยอดในสลิปทุกครั้ง</span>
+              </div>
+              <label class="form-label small fw-semibold">รูป QR สำหรับรับเงิน</label>
+              <div class="upload-zone mb-2" id="qrUploadZone" onclick="document.getElementById('qrFileInput').click()">
+                <input type="file" id="qrFileInput" accept="image/png,image/jpeg,image/webp" onchange="onQrFileSelected(this)">
+                <i class="bi bi-qr-code-scan" style="font-size:2rem;color:var(--ink-muted);display:block;margin-bottom:.5rem"></i>
+                <div style="font-size:.85rem;color:var(--muted)">คลิกหรือลากรูป QR มาวาง</div>
+                <div style="font-size:.75rem;color:var(--ink-muted);margin-top:.2rem">PNG, JPG • ไม่เกิน 2 MB • ครอปให้เหลือแค่ตัว QR</div>
+              </div>
+              <div id="qrCurrentRow" class="d-none d-flex align-items-center gap-2 mb-3 p-2 bg-light rounded">
+                <div style="width:48px;height:48px;border-radius:6px;border:1px solid var(--border);overflow:hidden;flex-shrink:0;background:#fff">
+                  <img id="qrCurrentThumb" src="" alt="" style="width:100%;height:100%;object-fit:contain;display:block">
+                </div>
+                <div class="flex-grow-1 small">
+                  <div class="fw-semibold" id="qrCurrentName">รูป QR</div>
+                  <div class="text-muted" id="qrCurrentSub"></div>
+                </div>
+                <button class="btn btn-sm btn-outline-danger" style="border-radius:8px;font-size:.75rem" onclick="removeQrImage()" aria-label="ลบรูป QR">
+                  <i class="bi bi-trash3"></i>
+                </button>
+              </div>
+            </div>
+
             <div class="mb-3">
               <label class="form-label small fw-semibold">ชื่อบัญชี (แสดงให้ลูกค้าเห็น)</label>
               <input type="text" class="form-control" id="ppName" placeholder="ชื่อ นามสกุล">
@@ -223,7 +304,7 @@ main .small.text-muted {
               </div>
             </div>
             <div class="mt-2 small text-muted">
-              <i class="bi bi-info-circle me-1"></i>QR Code ตัวอย่างใช้เบอร์ที่กรอก • ยอดเงินจริงจะเปลี่ยนตามแต่ละ order
+              <i class="bi bi-info-circle me-1"></i><span id="previewNote">QR Code ตัวอย่างใช้เบอร์ที่กรอก • ยอดเงินจริงจะเปลี่ยนตามแต่ละ order</span>
             </div>
           </div>
         </div>
@@ -322,17 +403,124 @@ main .small.text-muted {
   let _origPpNumber = '';  // เบอร์ที่โหลดมาจาก server (ใช้เทียบว่าเปลี่ยนไหม)
   let _origHasBg = false;  // มีรูปบันทึกอยู่ไหม
 
+  /* Payment mode: 'promptpay' (default) | 'custom_qr' */
+  let payMode    = 'promptpay';
+  let savedMode  = 'promptpay';  // โหมดที่บันทึกอยู่บน server
+  let newQrData  = null;   // { base64, filename, contentType } เมื่อเลือกรูป QR ใหม่
+  let removeQr   = false;
+  let customQrSrc = '';    // dataURL ของรูป QR ที่แสดงใน preview (ของเดิมหรือของใหม่)
+
   /* ===== Preview helpers ===== */
   function _hasBg() {
     return !document.getElementById('previewBgImg').classList.contains('d-none');
   }
 
   function refreshQrSrc() {
+    const el = document.getElementById('previewQrImg');
+    if (payMode === 'custom_qr') {
+      el.innerHTML = '';
+      if (!customQrSrc) return;
+      const img = document.createElement('img');
+      img.className = 'custom-qr';
+      img.src = customQrSrc;
+      img.alt = '';
+      img.style.cssText = 'width:100%;height:auto;display:block;border-radius:inherit';
+      el.appendChild(img);
+      return;
+    }
     const ppNum = document.getElementById('ppNumber').value.trim();
-    if (!ppNum || !_hasBg()) return;
+    if (!ppNum || !_hasBg()) { el.innerHTML = ''; return; }
     const payload = _promptPayPayload(ppNum, 100); // sample amount ฿100
     if (!payload) return;
-    _renderQr(document.getElementById('previewQrImg'), payload, 300);
+    _renderQr(el, payload, 300);
+  }
+
+  function applyPayModeUi() {
+    const custom = payMode === 'custom_qr';
+    document.getElementById('payModePromptpay').checked = !custom;
+    document.getElementById('payModeCustom').checked = custom;
+    document.getElementById('ppOnlyBlock').classList.toggle('d-none', custom);
+    document.getElementById('customQrBlock').classList.toggle('d-none', !custom);
+    document.getElementById('previewNote').textContent = custom
+      ? 'แสดงรูป QR ที่อัปโหลด • QR นี้ไม่มียอดเงิน ลูกค้าต้องกรอกยอดเอง'
+      : 'QR Code ตัวอย่างใช้เบอร์ที่กรอก • ยอดเงินจริงจะเปลี่ยนตามแต่ละ order';
+    refreshPpVerify();
+    refreshQrSrc();
+  }
+
+  function _confirmCustomQrWarning(opts) {
+    opts = opts || {};
+    return Swal.fire({
+      icon: 'warning',
+      title: opts.title || 'ใช้ QR ที่อัปโหลดเอง?',
+      html: '<div style="text-align:left;font-size:.92rem;line-height:1.6">'
+        + 'เมื่อใช้ QR ของร้านเอง <strong>ระบบจะคำนวณและใส่ยอดเงินของแต่ละคำสั่งซื้อลงใน QR ให้อัตโนมัติไม่ได้</strong>'
+        + '<ul style="margin:.6rem 0 0;padding-left:1.2rem">'
+        + '<li>ลูกค้าต้องพิมพ์ยอดเงินเองในแอปธนาคาร</li>'
+        + '<li>ลูกค้าอาจโอนยอดผิด จึงต้องตรวจยอดในสลิปทุกครั้งก่อนอนุมัติ</li>'
+        + '</ul></div>',
+      showCancelButton: true,
+      confirmButtonText: opts.confirmText || 'เข้าใจแล้ว ใช้ QR ของฉัน',
+      cancelButtonText: 'ยกเลิก',
+      confirmButtonColor: '#111827',
+      reverseButtons: true,
+      focusCancel: true
+    }).then(r => !!r.isConfirmed);
+  }
+
+  async function onPayModeChange(mode) {
+    if (mode === payMode) return;
+    if (mode === 'custom_qr') {
+      const ok = await _confirmCustomQrWarning();
+      if (!ok) { applyPayModeUi(); return; } // revert radio → PromptPay
+    }
+    payMode = mode;
+    applyPayModeUi();
+  }
+
+  function setQrCurrentRow(src, name, sub) {
+    const row = document.getElementById('qrCurrentRow');
+    if (!src) { row.classList.add('d-none'); return; }
+    document.getElementById('qrCurrentThumb').src = src;
+    document.getElementById('qrCurrentName').textContent = name;
+    document.getElementById('qrCurrentSub').textContent = sub;
+    row.classList.remove('d-none');
+  }
+
+  function onQrFileSelected(input) {
+    const file = input.files[0];
+    if (!file) return;
+    input.value = '';
+    if (!/^image\/(png|jpe?g|webp)$/.test(file.type || '')) {
+      hideHUD('err', 'รองรับเฉพาะไฟล์ PNG, JPG หรือ WEBP');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      hideHUD('err', 'รูป QR ต้องมีขนาดไม่เกิน 2 MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = e => {
+      removeQr = false;
+      newQrData = { base64: e.target.result, filename: file.name, contentType: file.type || 'image/png' };
+      customQrSrc = e.target.result;
+      setQrCurrentRow(customQrSrc, file.name, (file.size / 1024).toFixed(0) + ' KB (ยังไม่ได้บันทึก)');
+      refreshQrSrc();
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function removeQrImage() {
+    const ok = await confirmDanger({
+      title: 'ยืนยันการลบรูป QR',
+      text: 'การเปลี่ยนแปลงจะมีผลเมื่อยืนยัน OTP เท่านั้น'
+    });
+    if (!ok) return;
+    removeQr = true;
+    newQrData = null;
+    customQrSrc = '';
+    setQrCurrentRow('');
+    refreshQrSrc();
   }
 
   function refreshQrPosition() {
@@ -420,7 +608,7 @@ main .small.text-muted {
   function refreshPpVerify() {
     const ppNum = document.getElementById('ppNumber').value.trim();
     const panel = document.getElementById('ppVerifyPanel');
-    if (!ppNum) { panel.classList.add('d-none'); return; }
+    if (!ppNum || payMode === 'custom_qr') { panel.classList.add('d-none'); return; }
     const payload = _promptPayPayload(ppNum, 0);
     if (!payload) { panel.classList.add('d-none'); return; }
     panel.classList.remove('d-none');
@@ -446,7 +634,7 @@ main .small.text-muted {
       const row = document.getElementById('bgCurrentRow');
       document.getElementById('bgCurrentThumb').src = e.target.result;
       document.getElementById('bgCurrentName').textContent = file.name;
-      document.getElementById('bgCurrentSub').textContent = (file.size / 1024 / 1024).toFixed(2) + ' MB — ยังไม่ได้บันทึก';
+      document.getElementById('bgCurrentSub').textContent = (file.size / 1024 / 1024).toFixed(2) + ' MB (ยังไม่ได้บันทึก)';
       row.classList.remove('d-none');
     };
     reader.readAsDataURL(file);
@@ -467,21 +655,18 @@ main .small.text-muted {
     document.getElementById('bgCurrentRow').classList.add('d-none');
   }
 
-  /* ===== Drag-and-drop on upload zone ===== */
-  (function() {
-    const zone = document.getElementById('bgUploadZone');
+  /* ===== Drag-and-drop on upload zones ===== */
+  [['bgUploadZone', onBgFileSelected], ['qrUploadZone', onQrFileSelected]].forEach(([id, handler]) => {
+    const zone = document.getElementById(id);
     zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
     zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
     zone.addEventListener('drop', e => {
       e.preventDefault();
       zone.classList.remove('drag-over');
       const file = e.dataTransfer.files[0];
-      if (file && file.type.startsWith('image/')) {
-        const fakeInput = { files:[file] };
-        onBgFileSelected(fakeInput);
-      }
+      if (file && file.type.startsWith('image/')) handler({ files:[file], value:'' });
     });
-  })();
+  });
 
   /* ===== Load existing config ===== */
   async function loadConfig() {
@@ -498,6 +683,20 @@ main .small.text-muted {
         qrState.size = p.qr_size !== undefined ? p.qr_size : 25;
         _origPpNumber = p.promptpay_number || '';
         _origHasBg    = !!(p.bg_drive_id || p.bg_url);
+        payMode = savedMode = (p.payment_mode === 'custom_qr') ? 'custom_qr' : 'promptpay';
+        newQrData = null; removeQr = false; customQrSrc = '';
+        setQrCurrentRow('');
+        if (p.custom_qr_drive_id || p.custom_qr_url) {
+          const applyQr = (src) => {
+            if (newQrData || removeQr) return; // ผู้ใช้เลือกรูปใหม่/ลบไปแล้วระหว่างโหลด
+            customQrSrc = src || '';
+            if (src) setQrCurrentRow(src, 'รูป QR ที่บันทึกไว้', 'บันทึกใน Google Drive แล้ว');
+            refreshQrSrc();
+          };
+          if (p.custom_qr_drive_id) driveFileToDataUrl(p.custom_qr_drive_id).then(d => applyQr(d || p.custom_qr_url));
+          else applyQr(p.custom_qr_url);
+        }
+        applyPayModeUi();
         if (p.bg_drive_id || p.bg_url) {
           existingBgUrl = p.bg_url || '';
           const row = document.getElementById('bgCurrentRow');
@@ -550,12 +749,26 @@ main .small.text-muted {
       return;
     }
     const btnSave = document.getElementById('btnSave');
+
+    if (payMode === 'custom_qr') {
+      if (!customQrSrc) {
+        Swal.fire({ icon:'warning', title:'ยังไม่มีรูป QR', text:'กรุณาอัปโหลดรูป QR ก่อนบันทึก', confirmButtonColor:'#111827' });
+        return;
+      }
+      // เตือนซ้ำตอนบันทึกเฉพาะครั้งที่เปลี่ยนจาก PromptPay มาเป็น QR เอง
+      if (savedMode !== 'custom_qr') {
+        const ok = await _confirmCustomQrWarning({ title:'ยืนยันการใช้ QR ที่อัปโหลดเอง', confirmText:'บันทึกต่อ' });
+        if (!ok) return;
+      }
+    }
+
     btnSave.disabled = true;
 
     const currentPpNumber = document.getElementById('ppNumber').value.trim();
 
     // Build payload
     const payload = {
+      payment_mode: payMode,
       promptpay_number: currentPpNumber,
       promptpay_name:   document.getElementById('ppName').value.trim(),
       qr_x:    Math.round(qrState.x  * 10) / 10,
@@ -567,14 +780,18 @@ main .small.text-muted {
     } else if (removeBg) {
       payload.bg_image = { mode:'remove' };
     }
-    const otpPayload = Object.assign({}, payload);
-    if (otpPayload.bg_image && otpPayload.bg_image.mode === 'file') {
-      otpPayload.bg_image = {
-        mode: 'file',
-        filename: otpPayload.bg_image.filename || '',
-        contentType: otpPayload.bg_image.contentType || ''
-      };
+    if (newQrData) {
+      payload.custom_qr_image = { mode:'file', base64:newQrData.base64, filename:newQrData.filename, contentType:newQrData.contentType };
+    } else if (removeQr) {
+      payload.custom_qr_image = { mode:'remove' };
     }
+    // OTP request ส่งแค่ metadata ไม่ต้องอัปโหลด base64 สองรอบ
+    const otpPayload = Object.assign({}, payload);
+    ['bg_image', 'custom_qr_image'].forEach(k => {
+      if (otpPayload[k] && otpPayload[k].mode === 'file') {
+        otpPayload[k] = { mode:'file', filename: otpPayload[k].filename || '', contentType: otpPayload[k].contentType || '' };
+      }
+    });
 
     try {
       // === บังคับ OTP ทุกครั้ง ===
@@ -607,7 +824,7 @@ main .small.text-muted {
       const r = await _rpc('verifyPaymentOtpAndSaveRpc', result.value.trim(), payload);
       if (!r || !r.ok) throw new Error(r?.error || 'บันทึกไม่สำเร็จ');
 
-      newBgData = null; removeBg = false;
+      newBgData = null; removeBg = false; newQrData = null; removeQr = false;
       await loadConfig();
       hideHUD('ok', MSG.success.save);
     } catch(err) {

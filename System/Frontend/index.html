@@ -175,7 +175,7 @@
       --promo-container-text: #9a3412;
       --promo-container-muted: #94a3b8;
       --promo-sale-color: #c2410c;
-      --promo-save-color: #16a34a;
+      --promo-save-color: #ef4444;
       --card-cd-text: #c2410c;
       --card-cd-bg: transparent;
       --card-cd-icon: #c2410c;
@@ -422,7 +422,7 @@
       position: relative; overflow: hidden; isolation: isolate;
       min-height: clamp(340px, 46vw, 560px);
       display: flex; align-items: flex-end;
-      border-radius: 0 0 clamp(24px, 4vw, 44px) clamp(24px, 4vw, 44px);
+      border-radius: 0;
     }
     .hero .hero-bg { position: absolute; inset: 0; overflow: hidden; background-color: color-mix(in srgb, var(--text) 8%, var(--bg)); }
     .hero .hero-bg::before {
@@ -842,9 +842,10 @@
     /* แท็กสินค้า: สติกเกอร์ไอคอนมุมซ้ายบนของรูป (ใช้ _renderBadge เดียวกับการ์ด) */
     .pdm-tag-slot { position: absolute; top: 16px; left: 16px; z-index: 2; pointer-events: none; }
     .pdm-tag-slot:empty { display: none; }
-    .pdm-tag-slot .sticker-tag { position: relative; top: 0; left: 0; font-size: .8rem; padding: 7px 12px 7px 10px; }
+    /* สไตล์ป้ายจาก theme.tagStyle (storefront-layouts) ใช้กับช่องนี้ด้วย; ID ล็อกตำแหน่งไม่ให้สไตล์ดันป้ายออกนอกรูป */
+    #productDetailsModal .pdm-tag-slot .sticker-tag { position: relative; top: 0; left: 0; font-size: .8rem; }
     .pdm-tag-slot .sticker-tag svg { width: 14px; height: 14px; }
-    @media (max-width: 575.98px) { .pdm-tag-slot { top: 12px; left: 12px; } .pdm-tag-slot .sticker-tag { font-size: .72rem; padding: 6px 10px 6px 8px; } }
+    @media (max-width: 575.98px) { .pdm-tag-slot { top: 12px; left: 12px; } #productDetailsModal .pdm-tag-slot .sticker-tag { font-size: .72rem; } }
     .pdm-title { order: 2; margin: 0 32px 11px 0; padding: 0; font-size: clamp(1.3rem, 1vw + .95rem, 1.6rem); font-weight: 700; line-height: 1.45; letter-spacing: -.02em; color: var(--detail-text); }
     .pdm-price-row { order: 3; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 11px; }
     .pdm-price { font-size: 2rem; font-weight: 700; line-height: 1.2; letter-spacing: -.035em; color: var(--detail-price); font-variant-numeric: tabular-nums; }
@@ -1093,6 +1094,14 @@
     .cart-promo-variants { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
     .cart-promo-variant { max-width: 100%; padding: 2px 7px; border-radius: var(--r-pill); font-size: .67rem; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; background: var(--info-soft); color: var(--m-text); }
     .cart-promo-qty { margin-left: auto; flex: 0 0 auto; padding: 3px 8px; border-radius: var(--r-pill); font-size: .68rem; font-weight: 800; white-space: nowrap; background: var(--m-bg); border: 1px solid var(--m-line); color: var(--m-muted); }
+    .cart-promo-add { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid var(--m-accent); background: var(--m-accent); color: var(--m-accent-text); font-size: .9rem; line-height: 1; cursor: pointer; transition: opacity .15s ease, transform .1s ease; }
+    .swal2-popup.swal2-toast.cart-promo-toast { width: auto !important; padding: 8px 14px !important; font-size: .78rem; }
+    .swal2-popup.swal2-toast.cart-promo-toast .swal2-title { margin: .3em .5em; font-size: .85rem !important; font-weight: 700 !important; }
+    .cart-promo-add:hover { opacity: .88; }
+    .cart-promo-add:active { transform: scale(.97); }
+    .cart-promo-add:disabled { background: var(--m-soft-2); border-color: var(--m-line); color: var(--m-faint); cursor: not-allowed; }
+    .cart-promo-side { margin-left: auto; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+    .cart-promo-side .cart-promo-qty { margin-left: 0; }
     .cart-promo-all { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--info-soft); border: 1px solid color-mix(in srgb, var(--info) 22%, transparent); color: var(--m-text); }
     .cart-promo-all-icon { width: 34px; height: 34px; flex: 0 0 34px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-xs); background: var(--m-bg); color: var(--info); }
     .cart-promo-all-title { font-size: .79rem; font-weight: 800; }
@@ -1646,7 +1655,7 @@
       .sf-nav.navbar { padding: 8px 10px 0; }
       .sf-nav-inner { padding: 7px 8px 7px 12px; gap: 8px; border-radius: 22px; }
       .sf-nav-brand span { font-size: .95rem; max-width: 12ch; }
-      .hero { min-height: 300px; border-radius: 0 0 26px 26px; }
+      .hero { min-height: 300px; }
       .hero-content { padding-bottom: 112px; }
       .cta-btn { height: 42px; padding: 0 16px !important; font-size: .86rem; }
       .sidebar-main { padding: 18px 0 40px; }
@@ -2939,21 +2948,21 @@
         // สไตล์หน้าแรก: classic | cinematic | gallery | night (ดู storefront-layouts.html)
         layoutStyle: "classic", bannerCropBottom: false,
         tagStyle: "current", saleBadgeStyle: "current",
-        bg: "#ffffff",
+        bg: "#121214",
         bgImage: "https://pbs.twimg.com/media/GgbB2mfa8AMKPgh?format=jpg&name=4096x4096", bgImageDriveFileId: "", bgSize: "cover", bgRepeat: "no-repeat", bgPosition: "center", bgAttachment: "fixed",
         brand: { logoSize: 48, gap: 5, nudgeY: -4 },
-        text: "#ffffff",
+        text: "#f4f0ee",
         headerText: "#eedec8",
         headerLinkHover: "#ffffff",
-        headerUnderline: "#ffffff",
+        headerUnderline: "#f2e5cf",
         headerUnderlineH: 1,
-        bannerTitle: "#ffffff",
-        bannerSub: "#b5b5b5",
-        productsTitle: "#faf7eb",
-        cardTitle: "#f7e8cf",
-        cardDesc: "#e8e8e8",
-        price: "#fff8c7",
-        oldPrice: "#c7c7c7",
+        bannerTitle: "#f4f0ee",
+        bannerSub: "#f4f0ee",
+        productsTitle: "#f4f0ee",
+        cardTitle: "#f4f0ee",
+        cardDesc: "#a7a2a3",
+        price: "#f4f0ee",
+        oldPrice: "#777276",
         navBtnBg: "#f2e5cf",
         navBtnText: "#fff0d1",
         navBtnBorder: "#fff2d6",
@@ -2964,53 +2973,53 @@
         navBtnHoverBorder: "#ffffff",
         navBtnHoverOpacity: 0.95,
         navBtnHoverBorderW: 1,
-        sidebarBg: "#0c0c0d",
-        sidebarOpacity: 0.95,
+        sidebarBg: "#121214",
+        sidebarOpacity: 1,
         sidebarBlur: 4,
-        sidebarNameColor: "#ffffff",
-        sidebarDescColor: "#a0aec0",
-        sidebarHoverColor: "#f5f5f5",
-        sidebarDividerColor: "#374151",
-        sidebarPillColor: "#e5e7eb",
-        sidebarPillOpacity: 0.85,
-        sidebarPillBg: "#1f2937",
-        sidebarPillBorderColor: "#374151",
+        sidebarNameColor: "#f4f0ee",
+        sidebarDescColor: "#a7a2a3",
+        sidebarHoverColor: "#222226",
+        sidebarDividerColor: "#383438",
+        sidebarPillColor: "#f4f0ee",
+        sidebarPillOpacity: 1,
+        sidebarPillBg: "#222226",
+        sidebarPillBorderColor: "#383438",
         sidebarPillBorderWidth: 0,
-        sidebarPillHoverText: "#000000",
+        sidebarPillHoverText: "#f2e5cf",
         sidebarPillHoverBorder: "#ffffff",
         sidebarPillHoverBorderW: 0,
         sidebarPillHoverOpacity: 1,
-        headerBg: "linear-gradient(to bottom,   rgba(0,0,0,.65) 0%,   rgba(0,0,0,.45) 40%,   rgba(0,0,0,.15) 75%,   rgba(0,0,0,0) 100%)",
-        bannerMask: "linear-gradient(to right, rgba(15, 23, 42, 0.75) 0%, rgba(15, 23, 42, 0.55) 40%, rgba(15, 23, 42, 0.15) 75%, rgba(15, 23, 42, 0) 100%)",
+        headerBg: "#121214",
+        bannerMask: "linear-gradient(to bottom, rgba(0,0,0,.06) 37%, rgba(6,6,8,.16) 56%, rgba(6,6,8,.83) 100%)",
         bannerParallax: { enabled: false, strength: 0.35, scale: 1.08, start: "bottom" },
-        cardBg: "#414348",
-        cardBorder: "#b8b8b8",
-        cardOpacity: 0.3,
+        cardBg: "#1a1a1e",
+        cardBorder: "#383438",
+        cardOpacity: 1,
         cardBorderW: 1,
-        cardHoverBg: "#000000",
-        cardHoverOpacity: 0.3,
-        cardHoverBorder: "#e5e7eb",
+        cardHoverBg: "#222226",
+        cardHoverOpacity: 1,
+        cardHoverBorder: "#777276",
         cardHoverBorderW: 1,
-        accent: "#ffffff",
-        ctaBg: "#111827",
+        accent: "#f2e5cf",
+        ctaBg: "#0f0f11",
         ctaText: "#fbeac6",
         ctaBorder: "#fde5c4",
-        ctaOpacity: 0,
+        ctaOpacity: 0.45,
         ctaBorderW: 1,
-        ctaHoverBg: "#191a1a",
-        ctaHoverText: "#ffffff",
-        ctaHoverBorder: "#ffffff",
-        ctaHoverOpacity: 0.95,
+        ctaHoverBg: "#f2e5cf",
+        ctaHoverText: "#121214",
+        ctaHoverBorder: "#f2e5cf",
+        ctaHoverOpacity: 1,
         ctaHoverBorderW: 1,
-        addBg: "#19191a",
-        addText: "#ffffff",
-        addBorder: "#2f3032",
-        addOpacity: 0.95,
+        addBg: "#1a1a1e",
+        addText: "#f4f0ee",
+        addBorder: "#383438",
+        addOpacity: 0,
         addBorderW: 1,
-        addHoverBg: "#000000",
-        addHoverText: "#fff0d6",
-        addHoverBorder: "#ffecd1",
-        addHoverOpacity: 0,
+        addHoverBg: "#f2e5cf",
+        addHoverText: "#121214",
+        addHoverBorder: "#f2e5cf",
+        addHoverOpacity: 1,
         addHoverBorderW: 1,
         detail: {
           bg: "#ffffff", bgOpacity: 0.95,
@@ -3024,47 +3033,48 @@
             selectedBg: "#111827", selectedBgOpacity: 1, selectedText: "#ffffff", selectedBorder: "#111827", selectedBorderW: 1, selectedOpacity: 1
           },
           qty: {
-            bg: "#1c1e21", bgOpacity: 0.2, text: "#0b0e14", numText: "#111827", border: "#cbd5e1", borderW: 1, opacity: 1,
+            bg: "#ffffff", bgOpacity: 1, text: "#0b0e14", numText: "#111827", border: "#cbd5e1", borderW: 1, opacity: 1,
             hoverBg: "#111827", hoverBgOpacity: 0.1, hoverText: "#111827", hoverBorder: "#94a3b8", hoverBorderW: 1, hoverOpacity: 1
           },
           add: {
-            bg: "#374151", bgOpacity: 1, text: "#ffffff", border: "#374151", borderW: 1, opacity: 1,
+            bg: "#333333", bgOpacity: 1, text: "#ffffff", border: "#374151", borderW: 1, opacity: 1,
             hoverBg: "#000000", hoverBgOpacity: 0, hoverText: "#111827", hoverBorder: "#111827", hoverBorderW: 1, hoverOpacity: 1,
             height: 40, radius: 12
           },
           groupBox: { bg: "#ffffff", bgOpacity: 1, border: "#dedede", label: "#111827" },
           price: { color: "#ef4444" },
           badge: { bg: "#374151", text: "#ffffff" },
-          stock: { text: "#6b7280", dot: "#9ca3af", lowText: "#c2410c", lowDot: "#f97316" }
+          stock: { text: "#6b7280", dot: "#9ca3af", lowText: "#c2410c", lowDot: "#f97316" },
+          checkoutSummary: { bg: "#ffffff", bgOpacity: 1, border: "#dedede" }
         },
-        sortBg: "#2b2b2b",
-        sortOpacity: 0.25,
-        sortText: "#ffffff",
-        sortHoverText: "#ffd780",
+        sortBg: "#1a1a1e",
+        sortOpacity: 1,
+        sortText: "#f4f0ee",
+        sortHoverText: "#f2e5cf",
         sortHoverBg: "rgba(0, 0, 0, 0.06)",
-        sortActiveBg: "#111827",
-        sortActiveText: "#ffffff",
+        sortActiveBg: "#f2e5cf",
+        sortActiveText: "#121214",
         sortPressedBg: "#0f172a",
         sortPressedText: "#ffffff",
         sortFocusRing: "rgba(17, 24, 39, 0.25)",
-        footerBg: "#000000",
-        footerText: "#9aa1ad",
-        footerLink: "#e5e7eb",
-        footerBorder: "#000000",
+        footerBg: "#121214",
+        footerText: "#a7a2a3",
+        footerLink: "#f4f0ee",
+        footerBorder: "#383438",
         promoCard: {
-          badgeBg: "#ffffff",
-          badgeText: "#000000",
+          badgeBg: "#f2e5cf",
+          badgeText: "#121214",
           badgeBorderRadius: "999px",
-          containerBg: "#ffffff",
+          containerBg: "#1a1a1e",
           containerBorder: "#575757",
           containerBorderRadius: "12px",
-          containerText: "#566c8f",
+          containerText: "#f4f0ee",
           containerMutedText: "#94a3b8",
-          saleColor: "#5b83ae",
-          saveColor: "#16a34a",
-          cardCdText: "#ffffff",
-          cardCdBg: "transparent",
-          cardCdIcon: "#ffffff",
+          saleColor: "#f2e5cf",
+          saveColor: "#ef4444",
+          cardCdText: "#f2e5cf",
+          cardCdBg: "#222226",
+          cardCdIcon: "#f2e5cf",
           boxCdText: "#7a7a7a",
           boxCdBg: "transparent",
           boxCdIcon: "#545454",
@@ -3529,7 +3539,7 @@
       r.setProperty('--promo-container-text',    pc.containerText      || '#9a3412');
       r.setProperty('--promo-container-muted',   pc.containerMutedText || '#94a3b8');
       r.setProperty('--promo-sale-color',        pc.saleColor          || '#c2410c');
-      r.setProperty('--promo-save-color',        pc.saveColor          || '#16a34a');
+      r.setProperty('--promo-save-color',        pc.saveColor          || '#ef4444');
       r.setProperty('--card-cd-text',  pc.cardCdText || '#c2410c');
       r.setProperty('--card-cd-bg',   pc.cardCdBg   || 'transparent');
       r.setProperty('--card-cd-icon', pc.cardCdIcon || pc.cardCdText || '#c2410c');
@@ -3860,7 +3870,7 @@
       floatingArea.innerHTML = ""; globalFloatingFixed.innerHTML = ""; globalFloatingPos.innerHTML = "";
       const pageWidth = () => window.innerWidth;
       const pageHeight = () => Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
-      const placePositioned = (el, topPct, leftPct) => { el.style.top = (pageHeight() * (topPct / 100)) + "px"; el.style.left = (pageWidth() * (leftPct / 100)) + "px"; };
+      const placePositioned = (el, topPct, leftPct) => { el.dataset.pTop = topPct; el.dataset.pLeft = leftPct; el.style.top = (pageHeight() * (topPct / 100)) + "px"; el.style.left = (pageWidth() * (leftPct / 100)) + "px"; };
 
       const heroEl = document.querySelector('.hero');
       const enablePx = !!SHOP.bannerParallax?.enabled;
@@ -3883,7 +3893,7 @@
           wrap.className = "orbit-wrap"; wrap.style.setProperty("--orbit-r", (f.anim?.radius || 70) + "px");
           wrap.style.animation = `spin ${(f.anim?.duration || 9000)}ms linear infinite`;
           wrap.style.width = "0px"; wrap.style.height = "0px"; wrap.style.position = (host === globalFloatingFixed ? "fixed" : "absolute");
-          if (host === globalFloatingPos) { placePositioned(wrap, f.top, f.left); window.addEventListener("resize", () => placePositioned(wrap, f.top, f.left)); }
+          if (host === globalFloatingPos) { placePositioned(wrap, f.top, f.left); }
           else { wrap.style.top = f.top + "%"; wrap.style.left = f.left + "%"; }
           const body = document.createElement("img"); body.className = "orbit-body"; body.alt = ""; body.style.width = (typeof f.width === "number" ? f.width + "px" : f.width);
           host.appendChild(wrap); wrap.appendChild(body);
@@ -3896,7 +3906,7 @@
           const img = document.createElement("img"); img.className = "floating"; img.alt = "";
           img.style.width = (typeof f.width === "number" ? f.width + "px" : f.width); makeAnimStyle(img, f.anim || {});
           if (host === globalFloatingFixed) { img.style.position = "fixed"; img.style.top = f.top + "%"; img.style.left = f.left + "%"; }
-          else if (host === globalFloatingPos) { img.style.position = "absolute"; placePositioned(img, f.top, f.left); window.addEventListener("resize", () => placePositioned(img, f.top, f.left)); }
+          else if (host === globalFloatingPos) { img.style.position = "absolute"; placePositioned(img, f.top, f.left); }
           else { img.style.top = f.top + "%"; img.style.left = f.left + "%"; }
           host.appendChild(img);
           const _floatSrc = f._pendingBase64 || f.src;
@@ -3906,6 +3916,31 @@
           } else { img.src = _floatSrc; }
         }
       });
+      _watchPositionedOverlays();
+    }
+
+    // สติกเกอร์แบบ page-positioned วางตามเปอร์เซ็นต์ของความสูงหน้า: คำนวณใหม่ทุกครั้งที่เนื้อหาหน้าเปลี่ยนขนาด
+    // (สินค้า/รูปโหลดเสร็จทีหลัง, แถบแจ้งเตือนของ GAS ถูกปิด) ไม่ใช่แค่ตอน resize หน้าต่าง
+    let _positionedOverlayRO = null;
+    function _reflowPositionedOverlays() {
+      const h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight), w = window.innerWidth;
+      globalFloatingPos.querySelectorAll('[data-p-top]').forEach(el => {
+        el.style.top = (h * (Number(el.dataset.pTop) / 100)) + "px";
+        el.style.left = (w * (Number(el.dataset.pLeft) / 100)) + "px";
+      });
+    }
+    function _watchPositionedOverlays() {
+      _reflowPositionedOverlays();
+      if (_positionedOverlayRO) return;
+      window.addEventListener("resize", _reflowPositionedOverlays);
+      const content = document.getElementById("top");
+      if (content && typeof ResizeObserver === "function") {
+        let raf = 0;
+        _positionedOverlayRO = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(_reflowPositionedOverlays); });
+        _positionedOverlayRO.observe(content);
+      } else {
+        _positionedOverlayRO = true;
+      }
     }
 
     async function renderProducts() {
@@ -5954,7 +5989,7 @@
       if (isNear && _nearIsItems(nearInfo) && Array.isArray(nearInfo.missing)) {
         cards = nearInfo.missing.map(function(missing) {
           var detail = _giftConditionDetailForMissing(item, missing);
-          return _promoProductCardHtml(detail, 'เพิ่มอีก ' + Number(missing.need || 0) + ' ชิ้น');
+          return _promoProductCardHtml(detail, 'เพิ่มอีก ' + Number(missing.need || 0) + ' ชิ้น', missing.need);
         });
       } else {
         cards = details.filter(function(detail){ return detail.type !== 'subtotal'; }).map(function(detail) {
@@ -6288,7 +6323,7 @@
         return '<span class="cart-promo-variant">' + escHtml(pair.name) + ': ' + escHtml(pair.value) + '</span>';
       }).join('') + '</div>';
     }
-    function _promoProductCardHtml(item, qtyLabel) {
+    function _promoProductCardHtml(item, qtyLabel, addQty) {
       item = item || {};
       return '<div class="cart-promo-product">'
         + '<div class="cart-promo-product-thumb">'
@@ -6299,9 +6334,99 @@
         + _promoVariantHtml(item.variant_key)
         + _promoAnyOptionHtml(item)
         + '</div>'
-        + (qtyLabel ? '<span class="cart-promo-qty">' + escHtml(qtyLabel) + '</span>' : '')
+        + (addQty
+          ? '<div class="cart-promo-side">' + (qtyLabel ? '<span class="cart-promo-qty">' + escHtml(qtyLabel) + '</span>' : '') + _promoAddBtnHtml(item, addQty) + '</div>'
+          : (qtyLabel ? '<span class="cart-promo-qty">' + escHtml(qtyLabel) + '</span>' : ''))
         + '</div>';
     }
+    function _promoQuickSel(product, variantKey) {
+      var groups = (product && Array.isArray(product.variants)) ? product.variants : [];
+      var pairs = _promoVariantPairs(variantKey);
+      var sel = {};
+      var complete = groups.every(function(g) {
+        var name = String(g && g.name || '');
+        var pair = pairs.find(function(p){ return p.name === name; });
+        if (!pair) return false;
+        var ok = (g.options || []).some(function(o){ return String(o && o.label != null ? o.label : o) === pair.value; });
+        if (ok) sel[name] = pair.value;
+        return ok;
+      });
+      return { sel: sel, complete: complete };
+    }
+    function _promoAddBtnHtml(item, qty) {
+      item = item || {};
+      qty = Math.floor(Number(qty) || 0);
+      var product = qty > 0 ? _findProductById(item.product_id) : null;
+      if (!product) return '';
+      var attrs = ' data-promo-add-pid="' + escHtml(String(item.product_id)) + '" data-promo-add-vkey="' + escHtml(item.variant_key || '') + '" data-promo-add-qty="' + String(qty) + '"';
+      var q = _promoQuickSel(product, item.variant_key);
+      if (q.complete && _getEffectiveStock(product, q.sel) === 0) {
+        return '<button type="button" class="cart-promo-add" disabled title="สินค้าหมด" aria-label="สินค้าหมด"><i class="bi bi-cart-x"></i></button>';
+      }
+      var label = q.complete ? 'ใส่ตะกร้า' : 'เลือกตัวเลือก';
+      return '<button type="button" class="cart-promo-add"' + attrs + ' title="' + label + '" aria-label="' + label + '"><i class="bi bi-cart-plus"></i></button>';
+    }
+    function _promoQuickAdd(pid, variantKey, qty) {
+      var product = _findProductById(pid);
+      if (!product) return;
+      var q = _promoQuickSel(product, variantKey);
+      if (!q.complete) {
+        var idx = (SHOP.products || []).indexOf(product);
+        var cartEl = document.getElementById('cartModal');
+        var cartModal = cartEl && window.bootstrap ? bootstrap.Modal.getInstance(cartEl) : null;
+        if (idx < 0) return;
+        if (cartModal && cartEl.classList.contains('show')) {
+          cartEl.addEventListener('hidden.bs.modal', function(){ openProductDetailsModal(idx); }, { once: true });
+          cartModal.hide();
+        } else {
+          openProductDetailsModal(idx);
+        }
+        return;
+      }
+      var sel = q.sel;
+      var stock = _getEffectiveStock(product, sel);
+      if (stock === 0) {
+        Swal.fire({ toast:true, position:'top-end', icon:'error', title:'สินค้าหมด', showConfirmButton:false, customClass:{ popup:'cart-promo-toast' }, timer:2000 });
+        return;
+      }
+      var cartKey = _createCartKeyByProductId(product.id, sel);
+      if (!cartKey) return;
+      var promoEntry = _resolveProductPromotion(product, sel);
+      var unitPrice = (promoEntry && promoEntry.unit_final_price != null) ? promoEntry.unit_final_price : calcVariantPrice(product, sel);
+      var unitBasePrice = (promoEntry && promoEntry.unit_base_price != null && promoEntry.unit_base_price !== unitPrice) ? promoEntry.unit_base_price : null;
+      var imgInfo = getEffectiveImageInfo(product, sel);
+      var fallbackLine = {
+        unitPrice: unitPrice,
+        unitBasePrice: unitBasePrice,
+        variants: Object.assign({}, sel),
+        imgUrl: imgInfo.url,
+        imgDriveFileId: imgInfo.drive_file_id || '',
+        title: product.title,
+        productId: String(product.id)
+      };
+      var line = upgradeCartValue(cart.get(cartKey), fallbackLine) || Object.assign({ qty: 0 }, fallbackLine);
+      var add = Math.max(1, Math.floor(Number(qty) || 1));
+      if (stock >= 0 && line.qty + add > stock) {
+        var room = Math.max(0, stock - line.qty);
+        if (room <= 0) {
+          Swal.fire({ toast:true, position:'top-end', icon:'warning', title:'สินค้าในตะกร้าครบตามสต็อกแล้ว (' + stock + ' ชิ้น)', showConfirmButton:false, customClass:{ popup:'cart-promo-toast' }, timer:2500 });
+          return;
+        }
+        Swal.fire({ toast:true, position:'top-end', icon:'warning', title:'สต็อกไม่พอ เพิ่มได้อีก ' + room + ' ชิ้น', showConfirmButton:false, customClass:{ popup:'cart-promo-toast' }, timer:2500 });
+        add = room;
+      } else {
+        Swal.fire({ toast:true, position:'top-end', icon:'success', title:'เพิ่มลงตะกร้าแล้ว ' + add + ' ชิ้น', showConfirmButton:false, customClass:{ popup:'cart-promo-toast' }, timer:1600 });
+      }
+      line.qty += add;
+      cart.set(cartKey, line);
+      updateCartUI();
+    }
+    document.getElementById('cartModal')?.addEventListener('click', function(e) {
+      var btn = e.target.closest('[data-promo-add-pid]');
+      if (!btn || btn.disabled) return;
+      e.preventDefault();
+      _promoQuickAdd(btn.getAttribute('data-promo-add-pid'), btn.getAttribute('data-promo-add-vkey'), btn.getAttribute('data-promo-add-qty'));
+    });
     function _promoConditionBlock(cond) {
       cond = cond || {};
       if (cond.condition_type === 'min_subtotal') {
@@ -6335,7 +6460,7 @@
       return '<div class="cart-promo-panel">'
         + '<div class="cart-promo-panel-title"><i class="bi bi-cart-plus"></i>' + title + '</div>'
         + '<div class="cart-promo-products">' + missing.map(function(missingItem){
-          return _promoProductCardHtml(missingItem, 'เพิ่มอีก ' + Number(missingItem.need || 0) + ' ชิ้น');
+          return _promoProductCardHtml(missingItem, 'เพิ่มอีก ' + Number(missingItem.need || 0) + ' ชิ้น', missingItem.need);
         }).join('') + '</div></div>';
     }
     function _promoTargetBlock(target, isNear) {
