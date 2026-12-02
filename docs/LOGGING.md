@@ -1,6 +1,6 @@
 # ระบบ Activity Log
 
-เอกสารนี้อ้างอิงระบบ logging ของ **Open Storefront `v1.1.0`**
+เอกสารนี้อ้างอิงระบบ logging ของ **Open Storefront `v1.2.0`**
 
 เอกสารนี้อธิบายระบบ **traffic และ activity log แบบ best-effort** ของ Open Storefront ที่รันบน Google Apps Script (GAS) Web App
 ระบบนี้บันทึกเหตุการณ์ด้าน authentication, order, payment, admin และ security เป็นไฟล์ JSON Lines ที่อ่านด้วยเครื่องได้ใน Google Drive

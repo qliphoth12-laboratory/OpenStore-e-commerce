@@ -1,6 +1,6 @@
 # Performance Test Report
 
-> ไฟล์นี้เป็น template อ้างอิงสำหรับ Open Storefront `v1.1.0` รายงานจริงจะถูกสร้างใน `QA/performance/results/report-YYYYMMDD-HHMM.md`
+> ไฟล์นี้เป็น template อ้างอิงสำหรับ Open Storefront `v1.2.0` รายงานจริงจะถูกสร้างใน `QA/performance/results/report-YYYYMMDD-HHMM.md`
 
 ## สรุป
 

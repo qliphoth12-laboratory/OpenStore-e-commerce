@@ -1,6 +1,6 @@
 /** Minimal Product Store (single-sheet + Drive images) */
 
-var SYSTEM_VERSION = 'v1.1.0';
+var SYSTEM_VERSION = 'v1.2.0';
 
 const SP = PropertiesService.getScriptProperties();
 const SHEET_ID        = SP.getProperty('SHEET_ID');

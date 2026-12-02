@@ -1,6 +1,6 @@
 # Architecture
 
-เอกสารนี้อ้างอิงระบบ **Open Storefront `v1.1.0`**
+เอกสารนี้อ้างอิงระบบ **Open Storefront `v1.2.0`**
 
 เอกสารนี้อธิบายสถาปัตยกรรมของ Open Storefront ในระดับที่เหมาะสำหรับนักพัฒนาที่ต้องดูแล ต่อยอด หรือ debug ระบบจริง
 ระบบนี้เป็น e-commerce storefront ที่รันบน Google Apps Script ทั้ง backend และการ serve หน้าเว็บ โดยใช้ Google Sheets เป็นฐานข้อมูลหลัก
