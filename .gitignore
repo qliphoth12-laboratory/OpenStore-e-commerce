@@ -31,3 +31,6 @@ deploy/.build/
 
 # Local deploy targets (copy from deploy/targets.example.json)
 deploy/targets.json
+
+# Local design mockups
+/design/
