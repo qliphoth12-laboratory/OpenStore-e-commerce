@@ -20,7 +20,9 @@ const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const option = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
-const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'deploy', 'targets.json'), 'utf8'));
+const targetsFile = path.join(ROOT, 'deploy', 'targets.json');
+if (!fs.existsSync(targetsFile)) fail('ไม่พบ deploy/targets.json ให้คัดลอกจาก deploy/targets.example.json แล้วใส่ ID ของคุณ');
+const config = JSON.parse(fs.readFileSync(targetsFile, 'utf8'));
 const targetName = option('--target') || config.default;
 const target = config.targets[targetName];
 if (!target) fail(`ไม่พบ target "${targetName}" ใน deploy/targets.json`);

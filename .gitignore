@@ -28,3 +28,6 @@ Thumbs.db
 
 # Deploy build output (deploy/deploy.mjs)
 deploy/.build/
+
+# Local deploy targets (copy from deploy/targets.example.json)
+deploy/targets.json

@@ -1,0 +1,14 @@
+{
+  "default": "main",
+  "targets": {
+    "main": {
+      "description": "GAS project ของคุณ",
+      "scriptId": "YOUR_SCRIPT_ID",
+      "deploymentId": "YOUR_DEPLOYMENT_ID",
+      "editorUrl": "https://script.google.com/home/projects/YOUR_SCRIPT_ID/edit",
+      "sheetUrl": "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit",
+      "webAppUrl": "https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec",
+      "includeQa": false
+    }
+  }
+}
