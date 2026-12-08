@@ -1327,6 +1327,40 @@ function saveLegalConfigRpc(token, payload) {
   } catch(err) { return { ok:false, error:String(err) }; }
 }
 
+/* ---------- Print sender (admin) ----------
+ * Kept in Script Properties: the `store` sheet and site config are readable
+ * through public RPCs, and this holds the sender's address and phone.
+ */
+const PRINT_SENDER_PROP = 'PRINT_SENDER_V1';
+
+function getPrintSenderRpc(token) {
+  if (!requireAdmin_(token)) return { ok:false, error:'AUTH_REQUIRED' };
+  try {
+    // sender is null until it has been saved once
+    return { ok:true, sender: JSON.parse(SP.getProperty(PRINT_SENDER_PROP) || 'null') };
+  } catch(err) { return { ok:false, error:String(err) }; }
+}
+
+function savePrintSenderRpc(token, data) {
+  var sess = requireAdmin_(token);
+  if (!sess) return { ok:false, error:'AUTH_REQUIRED' };
+  try {
+    var d = data || {};
+    var limits = { name:200, phone:50, address:500, district:100, amphoe:100, province:100, postal:10 };
+    var sender = {};
+    for (var k in limits) {
+      sender[k] = stripControlChars_(d[k] == null ? '' : d[k]).trim();
+      var bad = assertMaxLength_(sender[k], limits[k], 'ข้อมูลผู้ส่ง') || rejectHtmlTags_(sender[k], 'ข้อมูลผู้ส่ง');
+      if (bad) return { ok:false, error:bad };
+    }
+    SP.setProperty(PRINT_SENDER_PROP, JSON.stringify(sender));
+    auditLog_('print.sender.update', { category:['configuration'], type:['change'],
+      outcome:'success', route:'print-order', rpc:'savePrintSenderRpc',
+      userId:sess.userId, sessionId:token }, sess.logCtx);
+    return { ok:true };
+  } catch(err) { return { ok:false, error:String(err) }; }
+}
+
 /* ---------- System Info & Config (owner-only save) ---------- */
 function getSystemInfoRpc(token) {
   var sess = requireAdmin_(token);

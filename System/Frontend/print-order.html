@@ -168,7 +168,7 @@ main .container>.panel:first-child {
           </div>
         </div>
         <div class="d-flex justify-content-end mt-2">
-          <button class="btn btn-sm btn-outline-secondary pill" onclick="saveSender()">
+          <button class="btn btn-sm btn-outline-secondary pill" id="btnSaveSender" onclick="saveSender()">
             <i class="bi bi-floppy me-1"></i>บันทึกข้อมูลผู้ส่ง
           </button>
         </div>
@@ -340,19 +340,33 @@ main .container>.panel:first-child {
 
   /* === Sender Info === */
   var SENDER_KEY = 'PRINT_SENDER_V1';
-  function loadSender() {
+  function _fillSender(d) {
+    if (!d) return;
+    document.getElementById('senderName').value = d.name || '';
+    document.getElementById('senderPhone').value = d.phone || '';
+    document.getElementById('senderAddress').value = d.address || '';
+    document.getElementById('senderDistrict').value = d.district || '';
+    document.getElementById('senderAmphoe').value = d.amphoe || '';
+    document.getElementById('senderProvince').value = d.province || '';
+    document.getElementById('senderPostal').value = d.postal || '';
+  }
+  /* Older versions kept the sender only in this browser (Safari drops it). */
+  function _localSender() {
+    try { return JSON.parse(localStorage.getItem(SENDER_KEY) || 'null'); } catch(_) { return null; }
+  }
+  async function loadSender() {
+    if (!GAS_ENV) { _fillSender(_localSender()); return; }
     try {
-      var d = JSON.parse(localStorage.getItem(SENDER_KEY) || 'null');
-      if (d) {
-        document.getElementById('senderName').value     = d.name     || '';
-        document.getElementById('senderPhone').value    = d.phone    || '';
-        document.getElementById('senderAddress').value  = d.address  || '';
-        document.getElementById('senderDistrict').value = d.district || '';
-        document.getElementById('senderAmphoe').value   = d.amphoe   || '';
-        document.getElementById('senderProvince').value = d.province || '';
-        document.getElementById('senderPostal').value   = d.postal   || '';
-      }
-    } catch(_) {}
+      var r = await callRpc('getPrintSenderRpc', _getAdminToken());
+      if (!r || !r.ok) throw new Error((r && r.error) || '');
+      _fillSender(r.sender || _localSender());
+    } catch(e) {
+      /* block saving so blank fields cannot overwrite the stored sender */
+      translateRpcError(e);
+      var btn = document.getElementById('btnSaveSender');
+      btn.disabled = true;
+      btn.textContent = 'โหลดข้อมูลผู้ส่งไม่สำเร็จ กรุณารีเฟรชหน้า';
+    }
   }
   function getSender() {
     return {
@@ -365,13 +379,19 @@ main .container>.panel:first-child {
       postal:   document.getElementById('senderPostal').value.trim()
     };
   }
-  function saveSender() {
-    var d = getSender();
-    try { localStorage.setItem(SENDER_KEY, JSON.stringify(d)); } catch(_) {}
-    hideHUD('ok', 'บันทึกข้อมูลผู้ส่งแล้ว');
-  }
-  function _saveSenderSilent() {
-    try { localStorage.setItem(SENDER_KEY, JSON.stringify(getSender())); } catch(_) {}
+  async function saveSender() {
+    var btn = document.getElementById('btnSaveSender');
+    _setButtonBusy(btn, true, 'กำลังบันทึก…');
+    try {
+      var r = await callRpc('savePrintSenderRpc', _getAdminToken(), getSender());
+      if (!r || !r.ok) throw new Error((r && r.error) || '');
+      try { localStorage.removeItem(SENDER_KEY); } catch(_) {}
+      hideHUD('ok', 'บันทึกข้อมูลผู้ส่งแล้ว');
+    } catch(e) {
+      hideHUD('err', translateRpcError(e, MSG.error.save));
+    } finally {
+      _setButtonBusy(btn, false);
+    }
   }
 
   /* === Order State === */
@@ -1378,7 +1398,6 @@ main .container>.panel:first-child {
     }
     if (!orders.length) { _setExportBusy(false); hideHUD('ok', ''); return; }
     var sender = getSender();
-    _saveSenderSilent();
     _setExportBusy(true, 'กำลังสร้าง PDF ใบขนส่ง…');
     showHUD('กำลังสร้าง PDF ใบขนส่ง…');
     try {
@@ -1425,7 +1444,6 @@ main .container>.panel:first-child {
       });
       if (!res.isConfirmed) { _setExportBusy(false); hideHUD('ok', ''); return; }
     }
-    _saveSenderSilent();
     _setExportBusy(true, 'กำลังสร้าง PDF ใบเสร็จ…');
     showHUD('กำลังสร้าง PDF ใบเสร็จ…');
     try {
@@ -1458,10 +1476,10 @@ main .container>.panel:first-child {
   /* === Init === */
   (async function() {
     _setupAdminPage();
-    if (!GAS_ENV) { loadSender(); loadLabelSize(); await loadOrders(); _dismissPageLoader(); return; }
+    if (!GAS_ENV) { await loadSender(); loadLabelSize(); await loadOrders(); _dismissPageLoader(); return; }
     try {
       await _initAuth();
-      loadSender();
+      await loadSender();
       loadLabelSize();
       /* fetch site profile for receipt header */
       try {
